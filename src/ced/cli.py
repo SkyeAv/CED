@@ -258,11 +258,25 @@ def encode_attributes(
         }
         if updates:
             runtime.text_encoding = TextEncodingSettings.model_validate(runtime.text_encoding.model_dump() | updates)
-        import_module("ced.model.statement_encoding").encode_statement_attributes(
-            runtime, dataset, assume_yes=yes
-        )
+        import_module("ced.model.statement_encoding").encode_statement_attributes(runtime, dataset, assume_yes=yes)
 
     _remote_or_run(arguments, action)
+
+
+@app.command
+def spend() -> None:
+    """Summarize paid Modal GPU time from the append-only spend ledger."""
+
+    def action() -> None:
+        import json
+
+        from ced.modal_plan import read_spend_records, spend_ledger_path, summarize_spend
+
+        runtime = load_runtime()
+        summary = summarize_spend(read_spend_records(runtime)) | {"ledger": str(spend_ledger_path(runtime))}
+        print(json.dumps(summary, indent=2, sort_keys=True))
+
+    _remote_or_run(["spend"], action)
 
 
 @app.command

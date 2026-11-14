@@ -82,8 +82,9 @@ and `encode-text`; these commands currently publish unless explicitly disabled.
   compress to 123-132 KB with 8-9 ms compress+decode per shard. The uncompressed 6.245M-statement
   shard set at 62 positives would occupy roughly 95 GiB per view against about 110 GiB free,
   so compression recovers the capacity headroom that pair, embedding and publication sources
-  need. These figures come from shard samples, not a full pipeline run; verify end-to-end on
-  the first production preparation.
+  need. Verified end-to-end on the completed production pair: the full view's 82,941 zstd
+  shards occupy a 16 GiB dataset directory (about 200 KiB per shard) and the treatment-free
+  view's 32,340 shards occupy 8.4 GiB, so the shard-sample projection was conservative.
 
   Keep the checked-in defaults (`auto`, `none`) static; every production override stays
   explicit. `read_tensor` decodes `.safetensors.zst` transparently and refuses corrupt,
@@ -104,11 +105,50 @@ and `encode-text`; these commands currently publish unless explicitly disabled.
   uploaded. Subsequent builds explicitly use `--no-upload`. This operational
   error is recorded rather than presented as an upload-free command history.
 
+## Verified production artifacts
+
+Snapshot `98977e9253c50266871682613e5c37f668a00c31bbb25d352f695e27ca6b0c95`
+(15 sources, 6,245,162 statements, 1,412,806 nodes, 75,654,121 attributes,
+0 conflicts) was prepared into the analysis pair at split seed `20261110`,
+negatives 32, `node_limit` 4096, fanout `[16, 8]`, memory sampler, zstd shards.
+Both views ran concurrently, two CPU workers each, every thread pool pinned to one.
+
+| View | Dataset id | Statements | Entities | Relations | Shards | Directory | Wall clock (UTC) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| full | `ecfa4bbdf6247d405726fee1aa5b3d30a54f325d0a89a914f5b43b1a486e6193` | 6,244,760 | 1,301,468 | 36 | 82,941 | 16 GiB | 11:40:06 - 16:12:08 (4h32m) |
+| treatment_free | `920c4a5d9384fa7a591c87f08807e69942654f01a321b6618f98f828dd314039` | 2,667,304 | 316,252 | 24 | 32,340 | 8.4 GiB | 11:40:06 - 14:00:17 (2h20m) |
+
+Isolation pruning removed 111,338 nodes in 110,936 components and 402 statements
+from the full view, and 118,137 nodes in 117,272 components and 865 statements
+from the treatment-free view (input 434,389 nodes / 2,668,169 statements after the
+view filter dropped treatment and management predicates). Both manifests record
+schema version 5, 58 clinical groups (24 families, 34 case reports), zero
+unresolved family contexts, `fit_split=train`, and 995,316 / 388,104 checksum
+entries. Fitted feature fields differ sharply by view: 269,544 full against 869
+treatment-free. 96 GiB remained free on `/local_raid1` after both completed.
+
+Encoding is not attached yet: `features.dense`, `statement_attributes` and
+`publications` are null in both manifests. Two credential gaps block it. The
+untracked wenceslaus `.envrc` exports `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`
+with empty values, so the SDK raises `modal.exception.AuthError: Token missing`
+and every paid encode/train/evaluate/infer stage fails before doing work;
+`glusman-team/medcpt-ae` answers HTTP 401 anonymously, so the pinned
+20,449,885,518-byte publication parquet needs an `HF_TOKEN`.
+`.ced/production/run-encode.sh` refuses to start a stage whose credential is
+empty instead of failing partway. Planned cache footprints are about 23.8 GiB
+for text (2,493,804 unique texts at 2560 dimensions, float32) and about 35.9 GiB
+for statement attributes (3,763,246 unique texts), which leaves little room for
+the 19 GiB publication download without reclaiming space first.
+
 ## Compute and scientific scope
 
 The hard Modal allowance is $30. Do not change it. Record actual billing around
 paid batches and reserve final training/evaluation capacity before optional
-sweeps. Validation exact filtered Hits@10 is primary; MRR is secondary. Unknown
+sweeps. Every paid attempt appends one JSON line to `.ced/modal/spend-ledger.jsonl`
+and `ced spend` prints the aggregate: mode, GPU, run id, wall seconds, transfer
+bytes, and outcome, failures included. The ledger holds measured GPU-seconds, not
+dollars; Modal pricing is external, so currency totals come from the Modal
+dashboard and are reconciled against these records. Validation exact filtered Hits@10 is primary; MRR is secondary. Unknown
 links and predicted therapies are hypotheses, not verified negatives or clinical
 benefit probabilities.
 

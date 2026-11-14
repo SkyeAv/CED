@@ -198,6 +198,7 @@ def test_encode_statement_attributes_routes_ensemble_through_modal(
     again = encode_statement_attributes(runtime, dataset.name, assume_yes=True)
     assert again.model_dump(mode="json") == store.model_dump(mode="json")
 
+
 def test_encode_statement_attributes_rejects_disabled_provider(
     attribute_dataset: tuple[Path, RuntimeConfig], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -207,6 +208,7 @@ def test_encode_statement_attributes_rejects_disabled_provider(
     monkeypatch.setattr("ced.model.statement_encoding.require_cpu_worker", lambda config: None)
     with pytest.raises(ValueError, match="text encoding is disabled"):
         encode_statement_attributes(runtime, dataset.name)
+
 
 def hand_store(root: Path) -> StatementAttributeStore:
     """A small store with known vectors for exact gather math assertions."""

@@ -61,6 +61,7 @@ ced encode-publications <dataset-id> --download --yes
 ced train <dataset-id> --epochs 1 --seed 20261110 --yes
 ced train <dataset-id> --resume <run-id> --yes
 ced evaluate <run-id> --split test --ranking exact --yes
+ced spend
 ced publish --snapshot <snapshot-id>
 ced publish --dataset <dataset-id>
 ```
@@ -168,7 +169,7 @@ Use sampled ranking for very large candidate spaces; exact ranking remains the d
 
 ## Text encoding
 
-Sentence Transformers support is optional and centralized in `src/ced/model/encoding.py`. The default provider is `none`; tests use deterministic random encoders or mocked models and never download weights. Configure `text_encoding.provider=sentence_transformers` and a locally available model before running `ced encode-text` or `ced encode-attributes`. The two commands share one append-only embedding cache keyed by `text_sha256(text)`; `encode-attributes` additionally materializes the statement-attribute tensors consumed by `StatementAttributeProvider` in `src/ced/model/statement_features.py`.
+Sentence Transformers support is optional and centralized in `src/ced/model/encoding.py`. The checked-in default provider is `none`; tests use deterministic random encoders or mocked models and never download weights. Configure `text_encoding.provider=sentence_transformers` and a locally available model before running `ced encode-text` or `ced encode-attributes`, or pass `--provider modal_ensemble --yes` for the paid GPU ensemble. The two commands share one append-only embedding cache keyed by `text_sha256(text)`; `encode-attributes` additionally materializes the statement-attribute tensors consumed by `StatementAttributeProvider` in `src/ced/model/statement_features.py`.
 
 Tensor artifacts use dataset schema 2. After upgrading, run `ced prepare` and then `ced encode-text` again; Parquet-backed datasets and embedding caches are not migrated or deleted automatically.
 
@@ -239,7 +240,7 @@ Prepare a separate treatment-free dataset before training comparison checkpoints
 uv run --no-sync ced prepare <snapshot-id>
 uv run --no-sync ced prepare <snapshot-id> --treatment-free
 uv run --no-sync ced encode-text <dataset-id> --provider modal_ensemble --yes
-uv run --no-sync ced encode-attributes <dataset-id> --provider random --dimension 256
+uv run --no-sync ced encode-attributes <dataset-id> --provider modal_ensemble --yes
 uv run --no-sync ced train <dataset-id> --seed 20261110 --yes
 # Repeat for the prespecified seeds and the treatment-free dataset.
 ```

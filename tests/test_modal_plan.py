@@ -14,7 +14,14 @@ import torch
 
 from ced.acquisition.base import sha256_file
 from ced.config.models import ModalSettings, RuntimeConfig
-from ced.modal_plan import TransferPlan, _retry, dataset_transfer_plan, execute_plan, prepare_run_directory
+from ced.modal_plan import (
+    BatchGroup,
+    TransferPlan,
+    _retry,
+    dataset_transfer_plan,
+    execute_plan,
+    prepare_run_directory,
+)
 from ced.model.training import train_batches
 
 
@@ -914,3 +921,48 @@ def test_paid_modal_confirmation_requires_explicit_approval(tmp_path: Path, caps
     assert "using L4" in capsys.readouterr().out
     with pytest.raises(RuntimeError, match="interactive terminal"):
         confirm_paid(plan, config, assume_yes=False)
+
+
+def test_spend_ledger_records_paid_attempts_and_failures(tmp_path: Path) -> None:
+    """The hard Modal allowance needs an auditable trail, including crashed jobs.
+
+    Why: `confirm_paid` gates one run in isolation, so nothing accumulated spend across
+    runs and the cap could only be checked by hand against the dashboard.
+    """
+    pytest.importorskip("modal")
+    from ced.modal_app import paid_run
+    from ced.modal_plan import read_spend_records, spend_ledger_path, summarize_spend
+
+    config = runtime(tmp_path)
+    plan = TransferPlan(
+        mode="encode",
+        root=tmp_path,
+        shared={},
+        groups=[BatchGroup(indices=[0], files={}, bytes=2048)],
+        shared_bytes=1024,
+    )
+    assert read_spend_records(config) == []
+
+    with paid_run(config, plan, gpu="L4", run_id="encode-a"):
+        pass
+    with pytest.raises(RuntimeError, match="boom"), paid_run(config, plan, gpu="L4", run_id="encode-b"):
+        raise RuntimeError("boom")
+
+    records = read_spend_records(config)
+    assert [record["run_id"] for record in records] == ["encode-a", "encode-b"]
+    assert [record["outcome"] for record in records] == ["ok", "error"]
+    assert {record["mode"] for record in records} == {"encode"}
+    assert all(record["gpu"] == "L4" for record in records)
+    assert all(record["shared_bytes"] == 1024 and record["group_bytes"] == 2048 for record in records)
+    assert all(record["total_bytes"] == 3072 for record in records)
+    assert all(record["wall_seconds"] >= 0 for record in records)
+    assert all(record["utc"] for record in records)
+
+    summary = summarize_spend(records)
+    assert summary["runs"] == 2
+    assert summary["failed_runs"] == 1
+    assert summary["transfer_bytes"] == 6144
+    assert summary["gpu_seconds_by_mode"] == {"encode": summary["gpu_seconds"]}
+    assert summary["gpu_seconds_by_gpu"] == {"L4": summary["gpu_seconds"]}
+    assert summary["gpu_hours"] == pytest.approx(summary["gpu_seconds"] / 3600, abs=1e-4)
+    assert spend_ledger_path(config) == config.artifact_path("modal", "spend-ledger.jsonl")

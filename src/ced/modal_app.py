@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 import shutil
 import sys
+import time
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
@@ -17,6 +20,7 @@ from ced.modal_plan import (
     FunctionRunner,
     TransferPlan,
     VolumeClient,
+    append_spend_record,
     dataset_transfer_plan,
     execute_plan,
     prepare_run_directory,
@@ -256,6 +260,37 @@ def confirm_paid(plan: TransferPlan, runtime: RuntimeConfig, *, assume_yes: bool
         raise RuntimeError("Modal job was not approved")
 
 
+@contextmanager
+def paid_run(runtime: RuntimeConfig, plan: TransferPlan, *, gpu: str, run_id: str | None = None) -> Iterator[None]:
+    """Time one paid Modal attempt and append it to the spend ledger, success or failure.
+
+    Wall seconds bound billed single-container GPU time from above; the ledger never
+    invents a dollar figure. Failed attempts are recorded too, because a crashed job
+    still consumes budget.
+    """
+    started = time.monotonic()
+    outcome = "error"
+    try:
+        yield
+        outcome = "ok"
+    finally:
+        append_spend_record(
+            runtime,
+            {
+                "utc": datetime.now(tz=UTC).isoformat(timespec="seconds"),
+                "mode": plan.mode,
+                "gpu": gpu,
+                "run_id": run_id,
+                "outcome": outcome,
+                "wall_seconds": round(time.monotonic() - started, 3),
+                "groups": len(plan.groups),
+                "shared_bytes": plan.shared_bytes,
+                "group_bytes": sum(group.bytes for group in plan.groups),
+                "total_bytes": plan.total_bytes,
+            },
+        )
+
+
 def encode_text_remote(runtime: RuntimeConfig, missing: Path, cache: TextCache, *, assume_yes: bool = False) -> None:
     require_cpu_worker(runtime)
     if pq.ParquetFile(missing).metadata.num_rows == 0:
@@ -274,7 +309,10 @@ def encode_text_remote(runtime: RuntimeConfig, missing: Path, cache: TextCache, 
         shutil.rmtree(run_root)
     run_root.mkdir()
     try:
-        with modal.Volume.ephemeral(version=2) as volume:
+        with (
+            paid_run(runtime, plan, gpu=settings.gpu, run_id=missing.parent.name),
+            modal.Volume.ephemeral(version=2) as volume,
+        ):
             app, functions = create_app(runtime, volume, f"ced-encode-{uuid4().hex[:12]}", include_encoding=True)
             adapter = ModalVolumeAdapter(volume)
             with app.run():
@@ -325,7 +363,10 @@ def train_remote(
             runtime, dataset, "train", dimension=MODEL_DIMENSION, learning_rate=DEFAULT_LEARNING_RATE
         )
     confirm_paid(plan, runtime, assume_yes=assume_yes)
-    with modal.Volume.ephemeral(version=2) as volume:
+    with (
+        paid_run(runtime, plan, gpu=runtime.modal.gpu, run_id=run_root.name),
+        modal.Volume.ephemeral(version=2) as volume,
+    ):
         app, functions = create_app(runtime, volume, f"ced-train-{run_root.name}")
         adapter = ModalVolumeAdapter(volume)
         with app.run():
@@ -354,7 +395,10 @@ def evaluate_remote(
     root = runtime.artifact_path("datasets", config["dataset"])
     plan = dataset_transfer_plan(root, runtime, "evaluate")
     confirm_paid(plan, runtime, assume_yes=assume_yes)
-    with modal.Volume.ephemeral(version=2) as volume:
+    with (
+        paid_run(runtime, plan, gpu=runtime.modal.gpu, run_id=run_root.name),
+        modal.Volume.ephemeral(version=2) as volume,
+    ):
         app, functions = create_app(runtime, volume, f"ced-evaluate-{run_root.name}")
         adapter = ModalVolumeAdapter(volume)
         with app.run():
@@ -425,7 +469,10 @@ def inference_remote(
         shutil.copy2(run_root / name, staging / name)
     confirm_paid(plan, runtime, assume_yes=assume_yes)
     try:
-        with modal.Volume.ephemeral(version=2) as volume:
+        with (
+            paid_run(runtime, plan, gpu=runtime.modal.gpu, run_id=run),
+            modal.Volume.ephemeral(version=2) as volume,
+        ):
             app, functions = create_app(runtime, volume, f"ced-infer-{run_root.name}")
             adapter = ModalVolumeAdapter(volume)
             with app.run():

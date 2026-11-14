@@ -607,3 +607,64 @@ def execute_plan(
         _retry(runtime, lambda: volume.remove("outputs", recursive=True))
         for name in ("checkpoint.pt", "checkpoint.sha256", "checkpoint.json"):
             _retry(runtime, lambda name=name: volume.remove(name))
+
+
+SPEND_LEDGER_NAME = "spend-ledger.jsonl"
+
+
+def spend_ledger_path(runtime: RuntimeConfig) -> Path:
+    """Location of the append-only paid-run ledger under the untracked artifact root."""
+    return runtime.artifact_path("modal", SPEND_LEDGER_NAME)
+
+
+def append_spend_record(runtime: RuntimeConfig, record: Mapping[str, Any]) -> Path:
+    """Append one paid Modal attempt.
+
+    Why: the hard Modal allowance is a budget, and a budget without a trail cannot be
+    audited or defended in the paper. Records hold measured facts only -- GPU-seconds,
+    transfer bytes, outcome -- because dollar pricing is external and version-sensitive;
+    the dashboard remains the authority for currency.
+    """
+    path = spend_ledger_path(runtime)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(record, sort_keys=True) + "\n")
+    return path
+
+
+def read_spend_records(runtime: RuntimeConfig) -> list[dict[str, Any]]:
+    """Every recorded attempt, oldest first; an absent ledger means no paid run yet."""
+    path = spend_ledger_path(runtime)
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def summarize_spend(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Aggregate GPU-seconds and transfer bytes per mode and GPU, counting failures."""
+    by_mode: dict[str, float] = {}
+    by_gpu: dict[str, float] = {}
+    total_seconds = 0.0
+    total_bytes = 0
+    runs = 0
+    failed = 0
+    for record in records:
+        seconds = float(record.get("wall_seconds") or 0.0)
+        mode = str(record.get("mode") or "unknown")
+        gpu = str(record.get("gpu") or "unknown")
+        runs += 1
+        total_seconds += seconds
+        total_bytes += int(record.get("total_bytes") or 0)
+        by_mode[mode] = by_mode.get(mode, 0.0) + seconds
+        by_gpu[gpu] = by_gpu.get(gpu, 0.0) + seconds
+        if record.get("outcome") != "ok":
+            failed += 1
+    return {
+        "runs": runs,
+        "failed_runs": failed,
+        "gpu_seconds": round(total_seconds, 3),
+        "gpu_hours": round(total_seconds / 3600, 4),
+        "gpu_seconds_by_mode": {key: round(value, 3) for key, value in sorted(by_mode.items())},
+        "gpu_seconds_by_gpu": {key: round(value, 3) for key, value in sorted(by_gpu.items())},
+        "transfer_bytes": total_bytes,
+    }

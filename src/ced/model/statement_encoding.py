@@ -199,9 +199,7 @@ def encode_statement_attributes(
         else:
             embedded = work / "statement-attribute-category-vectors.safetensors"
             write_tensor(embedded, np.empty((0, dimension), dtype=np.float32))
-            vectors = TensorRef(
-                path=embedded.name, dtype="float32", shape=[0, dimension], sha256=sha256_file(embedded)
-            )
+            vectors = TensorRef(path=embedded.name, dtype="float32", shape=[0, dimension], sha256=sha256_file(embedded))
 
         category_id = convert_parquet_tensor(
             category_rows, "categorical_id", "int64", work / "statement-attribute-category-id.safetensors"
