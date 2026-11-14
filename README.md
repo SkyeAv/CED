@@ -82,6 +82,8 @@ ced build --group translator
 
 Every artifact in those sources is pinned to a concrete release directory with the exact byte size reported by the release host, so `/latest/` can never move underneath a build. Groups are declarative (`groups:` in the source YAML); an unknown group name fails loudly instead of selecting nothing. `--source`, `--group`, and `--all-enabled` are mutually exclusive, `fetch` requires exactly one of them, and a selection above 1 GiB needs `--yes`.
 
+The production graph is built with `ced build --group production`: exactly fifteen sources (the twelve direct Translator releases plus `ced`, `clinical-trials`, and `drug-approvals`). Three declared sources stay out of that group on purpose: `amalgam` (alternate ontology surface, fetched explicitly when an Amalgam-side build is wanted), `multiomics` (the 21 GB Translator mega-release; build per-group instead so a 618 MiB translator fetch never drags it along), and `ubergraph` (redundant integrated edges that duplicate per-source provenance). All three remain enabled for targeted `--source` fetches.
+
 ## Artifact layout
 
 Generated data stays under `.ced/` on the remote worker:

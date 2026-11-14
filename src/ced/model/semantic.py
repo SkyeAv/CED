@@ -79,6 +79,15 @@ class SemanticFeatureProvider(nn.Module):
         self.qualifier_head = SemanticAutoencoderHead(store.dimension, statement_dimension)
         self.direction = nn.Embedding(2, statement_dimension)
         nn.init.zeros_(self.direction.weight)
+        # Declared widths are pinned by the store schema; the restored payloads feed
+        # the projections directly, so nonfinite or mis-shaped vectors must fail at
+        # construction instead of poisoning every statement feature downstream.
+        if self.predicate_vectors.shape[-1] != store.dimension or self.qualifier_vectors.shape[-1] != store.dimension:
+            raise ValueError("semantic vector width does not match the encoded dimension")
+        if not bool(torch.isfinite(self.predicate_vectors).all()):
+            raise ValueError("semantic predicate vectors contain nonfinite values")
+        if not bool(torch.isfinite(self.qualifier_vectors).all()):
+            raise ValueError("semantic qualifier vectors contain nonfinite values")
 
     @staticmethod
     def _load(reference: TensorRef, root: Path) -> torch.Tensor:

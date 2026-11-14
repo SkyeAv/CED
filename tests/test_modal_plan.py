@@ -498,14 +498,23 @@ def test_prepare_run_directory_stamps_config_and_is_unique(
     config = runtime(tmp_path)
     frozen = datetime(2026, 1, 1, tzinfo=UTC)
     monkeypatch.setattr("ced.modal_plan.datetime", SimpleNamespace(now=lambda tz: frozen))
-    run = prepare_run_directory(config, "synthetic", "train")
+    run = prepare_run_directory(config, "synthetic", "train", dimension=32, learning_rate=1e-3)
     recorded = json.loads((run / "run-config.json").read_text())
     assert recorded["dataset"] == "synthetic"
     assert recorded["mode"] == "train"
     assert recorded["run_id"] == run.name
+    assert recorded["dimension"] == 32
+    assert recorded["learning_rate"] == 1e-3
     assert recorded["modal"]["gpu"] == "L40S"
     with pytest.raises(FileExistsError):
-        prepare_run_directory(config, "synthetic", "train")
+        prepare_run_directory(config, "synthetic", "train", dimension=32, learning_rate=1e-3)
+    wider_dimension = prepare_run_directory(config, "synthetic", "train", dimension=64, learning_rate=1e-3)
+    slower = prepare_run_directory(config, "synthetic", "train", dimension=32, learning_rate=3e-4)
+    # Candidate sweeps must never share a run directory: metrics and checkpoints
+    # from two hyperparameter points would silently interleave.
+    assert len({run.name, wider_dimension.name, slower.name}) == 3
+    assert json.loads((wider_dimension / "run-config.json").read_text())["dimension"] == 64
+    assert json.loads((slower / "run-config.json").read_text())["learning_rate"] == 3e-4
 
 
 def test_train_remote_resume_reuses_run_and_validates_before_paid(
@@ -521,7 +530,7 @@ def test_train_remote_resume_reuses_run_and_validates_before_paid(
 
     synthetic_dataset(runtime(tmp_path).artifact_path("datasets", "synthetic"))
     config = runtime(tmp_path)
-    source = prepare_run_directory(config, "synthetic", "train")
+    source = prepare_run_directory(config, "synthetic", "train", dimension=32, learning_rate=1e-3)
     (source / "checkpoint.pt").write_bytes(b"checkpoint")
     (source / "progress.parquet").write_bytes(b"ledger")
     events: list[str] = []

@@ -1,6 +1,7 @@
 schema_version: 1
 name: drug-approvals
 enabled: true
+groups: [production]
 adapter: kgx_ndjson
 acquisition:
   backend: huggingface

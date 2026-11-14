@@ -39,7 +39,7 @@ batch:
 evaluation:
   family_prefix: CED:Family_
   hits: [1, 3, 10]
-  selection_metric: ced_family.mrr
+  selection_metric: hits@10
 text_encoding:
   provider: none
   model: Qwen/Qwen3-Embedding-0.6B

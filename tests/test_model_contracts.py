@@ -11,6 +11,7 @@ from ced.kg.records import attribute_events
 from ced.model.features import fit_features
 from ced.model.negatives import negative_context, sample_negatives, typed_pools
 from ced.model.prepare import save_tensor
+from ced.model.schemas import SemanticFeatureStore, StatementAttributeStore
 from ced.model.split import group_split, statement_group
 
 
@@ -754,3 +755,247 @@ def test_text_embedding_cache_ignores_unpublished_index_parts(tmp_path: Path) ->
     ]
     assert index_rows() == {text_key("one"): 0, text_key("two"): 1}
     assert not list(cache.index.glob("*.tmp-*"))
+
+
+def test_dataset_identity_separates_negative_budgets_and_snapshots() -> None:
+    """Dataset ids must change when split.negatives changes: shards are sampled under the
+    negative count, so a reused id would mix 32- and 64-negative training data under one
+    dataset directory. Snapshot and view must also split identities."""
+    from ced.config.models import PreprocessingSettings, SplitSettings
+    from ced.model.prepare import dataset_identity
+
+    base = SplitSettings(negatives=32)
+    doubled = SplitSettings(negatives=64)
+    preprocessing = PreprocessingSettings()
+    full = dataset_identity("snap", split=base, preprocessing=preprocessing, view="full")
+    assert full == dataset_identity(
+        "snap", split=base.model_copy(), preprocessing=preprocessing.model_copy(), view="full"
+    )
+    assert full != dataset_identity("snap", split=doubled, preprocessing=preprocessing, view="full")
+    assert full != dataset_identity("snap-2", split=base, preprocessing=preprocessing, view="full")
+    assert full != dataset_identity("snap", split=base, preprocessing=preprocessing, view="treatment_free")
+
+
+def test_run_and_checkpoint_identity_include_dimension_and_learning_rate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Checkpoint config hashes must change with learning rate and model dimension, or a
+    resumed run could silently restore a checkpoint trained under a different candidate."""
+    from ced.model import training
+
+    document = {"dataset_id": "dataset", "snapshot_id": "snapshot"}
+    base = training.config_hash(document, learning_rate=1e-3, seed=7, auxiliary_weight=0.1)
+    assert base == training.config_hash(document, learning_rate=1e-3, seed=7, auxiliary_weight=0.1)
+    assert base != training.config_hash(document, learning_rate=1e-2, seed=7, auxiliary_weight=0.1)
+    monkeypatch.setattr(training, "MODEL_DIMENSION", 64)
+    assert base != training.config_hash(document, learning_rate=1e-3, seed=7, auxiliary_weight=0.1)
+
+
+def _attribute_store(
+    tmp_path: Path, *, numeric_value: np.ndarray, categorical_vectors: np.ndarray | None = None
+) -> StatementAttributeStore:
+    vectors = (
+        categorical_vectors if categorical_vectors is not None else np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32)
+    )
+    categorical_ref = save_tensor(tmp_path, "statement-categorical-vectors", vectors)
+    categorical_id = save_tensor(tmp_path, "statement-categorical-ids", np.array([0], dtype=np.int64))
+    categorical_indptr = save_tensor(tmp_path, "statement-categorical-indptr", np.array([0, 1], dtype=np.int64))
+    values = save_tensor(tmp_path, "statement-numeric-values", numeric_value)
+    numeric_field_id = save_tensor(tmp_path, "statement-numeric-fields", np.array([0], dtype=np.int64))
+    numeric_valid = save_tensor(tmp_path, "statement-numeric-valid", np.array([True]))
+    numeric_indptr = save_tensor(tmp_path, "statement-numeric-indptr", np.array([0, 1], dtype=np.int64))
+    return StatementAttributeStore(
+        provider="random",
+        model="fixture",
+        encoder_key="fixture",
+        dimension=4,
+        statement_count=1,
+        categorical_count=1,
+        numeric_fields=1,
+        categorical_vectors=categorical_ref,
+        categorical_id=categorical_id,
+        categorical_indptr=categorical_indptr,
+        numeric_value=values,
+        numeric_field_id=numeric_field_id,
+        numeric_valid=numeric_valid,
+        numeric_indptr=numeric_indptr,
+    )
+
+
+def test_statement_attribute_provider_rejects_nonfinite_restored_payloads(tmp_path: Path) -> None:
+    """A NaN numeric entry or NaN category embedding would poison every statement feature;
+    the provider must refuse at construction instead of training on garbage."""
+    torch = pytest.importorskip("torch")
+    from ced.model.statement_features import StatementAttributeProvider
+
+    finite_store = _attribute_store(tmp_path / "clean", numeric_value=np.array([1.5], dtype=np.float32))
+    provider = StatementAttributeProvider(32, 16, 1, 1, finite_store, tmp_path / "clean")
+    assert torch.isfinite(provider.statement_features(torch.tensor([0]), torch.tensor([0]))).all()
+
+    with pytest.raises(ValueError, match="nonfinite"):
+        StatementAttributeProvider(
+            32,
+            16,
+            1,
+            1,
+            _attribute_store(tmp_path / "nan-numeric", numeric_value=np.array([np.nan], dtype=np.float32)),
+            tmp_path / "nan-numeric",
+        )
+    with pytest.raises(ValueError, match="nonfinite"):
+        StatementAttributeProvider(
+            32,
+            16,
+            1,
+            1,
+            _attribute_store(
+                tmp_path / "nan-categorical",
+                numeric_value=np.array([1.5], dtype=np.float32),
+                categorical_vectors=np.array([[np.inf, 0.0, 0.0, 0.0]], dtype=np.float32),
+            ),
+            tmp_path / "nan-categorical",
+        )
+
+
+def test_semantic_provider_rejects_nonfinite_vectors_and_broken_csr(tmp_path: Path) -> None:
+    """Qualifier/evidence contract: frozen semantic payloads must be finite and their CSR
+    offsets monotone; broken vocabularies must fail loudly at construction."""
+    torch = pytest.importorskip("torch")
+    from ced.model.schemas import QualifierStatementCsr, SemanticFeatureStore
+    from ced.model.semantic import SemanticFeatureProvider
+
+    def store(
+        root: Path,
+        *,
+        predicates: np.ndarray,
+        qualifiers: np.ndarray,
+        indptr: np.ndarray,
+        qualifier_id: np.ndarray,
+        qualifier_count: int = 2,
+    ) -> SemanticFeatureStore:
+        predicate_ref = save_tensor(root, "predicate-embeddings", predicates)
+        qualifier_ref = save_tensor(root, "qualifier-embeddings", qualifiers)
+        links = save_tensor(root, "statement-qualifier-statements", np.array([0, 0, 2], dtype=np.int64))
+        ids = save_tensor(root, "statement-qualifier-ids", qualifier_id)
+        offsets = save_tensor(root, "statement-qualifier-indptr", indptr)
+        return SemanticFeatureStore(
+            provider="random",
+            model="fixture",
+            encoder_key="fixture",
+            dimension=4,
+            relations=1,
+            qualifier_count=qualifier_count,
+            predicate_text_path="predicate-text.parquet",
+            qualifier_text_path="qualifier-text.parquet",
+            predicates=predicate_ref,
+            qualifiers=qualifier_ref,
+            statement_qualifiers=QualifierStatementCsr(statement_id=links, qualifier_id=ids, indptr=offsets),
+        )
+
+    predicates = np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32)
+    qualifiers = np.array([[0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], dtype=np.float32)
+    indptr = np.array([0, 2, 2, 3], dtype=np.int64)
+    qualifier_id = np.array([0, 1, 1], dtype=np.int64)
+    provider = SemanticFeatureProvider(
+        32,
+        16,
+        1,
+        1,
+        store(
+            tmp_path / "good",
+            predicates=predicates,
+            qualifiers=qualifiers,
+            indptr=indptr,
+            qualifier_id=qualifier_id,
+        ),
+        tmp_path / "good",
+    )
+    assert torch.isfinite(provider.statement_features(torch.tensor([0]), torch.tensor([0]))).all()
+
+    with pytest.raises(ValueError, match="nonfinite"):
+        SemanticFeatureProvider(
+            32,
+            16,
+            1,
+            1,
+            store(
+                tmp_path / "nan-predicates",
+                predicates=np.array([[np.nan, 0.0, 0.0, 0.0]], dtype=np.float32),
+                qualifiers=qualifiers,
+                indptr=indptr,
+                qualifier_id=qualifier_id,
+            ),
+            tmp_path / "nan-predicates",
+        )
+    with pytest.raises(ValueError, match="nonfinite"):
+        SemanticFeatureProvider(
+            32,
+            16,
+            1,
+            1,
+            store(
+                tmp_path / "nan-qualifiers",
+                predicates=predicates,
+                qualifiers=np.array([[0.0, np.inf, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], dtype=np.float32),
+                indptr=indptr,
+                qualifier_id=qualifier_id,
+            ),
+            tmp_path / "nan-qualifiers",
+        )
+    with pytest.raises(ValueError, match="CSR offsets are invalid"):
+        SemanticFeatureProvider(
+            32,
+            16,
+            1,
+            1,
+            store(
+                tmp_path / "broken",
+                predicates=predicates,
+                qualifiers=qualifiers,
+                indptr=np.array([0, 2, 1, 3], dtype=np.int64),
+                qualifier_id=qualifier_id,
+            ),
+            tmp_path / "broken",
+        )
+    with pytest.raises(ValueError, match="outside the qualifier vocabulary"):
+        SemanticFeatureProvider(
+            32,
+            16,
+            1,
+            1,
+            store(
+                tmp_path / "unknown",
+                predicates=predicates,
+                qualifiers=qualifiers,
+                indptr=indptr,
+                qualifier_id=np.array([5, 1, 1], dtype=np.int64),
+            ),
+            tmp_path / "unknown",
+        )
+
+
+def test_publication_feature_provider_rejects_nonfinite_inputs() -> None:
+    """Publication vectors and log-evidence feed a learned projection; NaN payloads must
+    fail at construction instead of surfacing as a NaN loss epochs later."""
+    torch = pytest.importorskip("torch")
+    from ced.model.training import PublicationFeatureProvider
+
+    vectors = torch.ones((2, 4), dtype=torch.float32)
+    evidence = torch.tensor([1.0, 0.0], dtype=torch.float32)
+    provider = PublicationFeatureProvider(32, 16, 1, 1, vectors, evidence)
+    assert torch.isfinite(provider.statement_features(torch.tensor([0]), torch.tensor([0]))).all()
+    with pytest.raises(ValueError, match="nonfinite"):
+        PublicationFeatureProvider(32, 16, 1, 1, vectors.clone().fill_(float("nan")), evidence)
+    with pytest.raises(ValueError, match="nonfinite"):
+        PublicationFeatureProvider(32, 16, 1, 1, vectors, evidence.clone().fill_(float("inf")))
+
+
+def test_dense_cache_parts_must_match_the_encoded_dimension() -> None:
+    """Encode pipelines pin cache part widths to the encoder dimension; restoring a part
+    whose width differs would feed the projection heads silently misaligned rows."""
+    from ced.model.dense_features import require_dense_dimension
+
+    require_dense_dimension([3, 4], 4)
+    with pytest.raises(ValueError, match="width does not match"):
+        require_dense_dimension([3, 8], 4)
+    with pytest.raises(ValueError, match="width does not match"):
+        require_dense_dimension([6], 6)

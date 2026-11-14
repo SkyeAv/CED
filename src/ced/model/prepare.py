@@ -9,7 +9,7 @@ import numpy as np
 import pyarrow.parquet as pq
 
 from ced.acquisition.base import atomic_write_json, sha256_file
-from ced.config.models import RuntimeConfig
+from ced.config.models import PreprocessingSettings, RuntimeConfig, SplitSettings
 from ced.kg.audit import validate_checksums
 from ced.model.contexts import (
     CLINICAL_ID_SQL_PATTERN,
@@ -27,6 +27,19 @@ from ced.model.tensors import write_tensor
 from ced.preflight import require_cpu_worker, require_disk
 
 
+def dataset_identity(snapshot: str, *, split: SplitSettings, preprocessing: PreprocessingSettings, view: str) -> str:
+    """Hash every preparation input that changes the persisted dataset artifacts.
+
+    ``SplitSettings`` carries ``negatives``, so a different negative-sampling budget
+    yields a different dataset id and shard set. Without that, a 32-negative and a
+    64-negative run could share one dataset directory and silently mix incompatible
+    training batches under a single identity.
+    """
+    return hashlib.sha256(
+        f"{snapshot}\0{split.model_dump_json()}\0{preprocessing.model_dump_json()}\0{view}\0topology-v7".encode()
+    ).hexdigest()
+
+
 def save_tensor(root: Path, name: str, values: np.ndarray) -> TensorRef:
     """Serialize one in-memory tensor to safetensors and return its manifest reference."""
     array = np.ascontiguousarray(values)
@@ -42,10 +55,7 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str, *, treatment_free: bo
     manifest = json.loads((source / "manifest.json").read_text())
     validate_checksums(source, json.loads((source / "checksums.json").read_text()))
     view = "treatment_free" if treatment_free else "full"
-    dataset_id = hashlib.sha256(
-        f"{snapshot}\0{runtime.split.model_dump_json()}\0{runtime.preprocessing.model_dump_json()}"
-        f"\0{view}\0topology-v7".encode()
-    ).hexdigest()
+    dataset_id = dataset_identity(snapshot, split=runtime.split, preprocessing=runtime.preprocessing, view=view)
     target = runtime.artifact_path("datasets", dataset_id)
     if target.exists():
         raise FileExistsError(target)

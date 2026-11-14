@@ -31,6 +31,14 @@ from ced.model.statement_features import StatementAttributeProvider
 
 Device = Literal["auto", "cpu", "cuda"]
 
+# Encoder widths are part of run identity: a checkpoint restored into a model built
+# with a different dimension would crash deep inside state_dict loading, or worse,
+# silently misalign projections. Keep one pair of constants so build_model and the
+# identity hash can never disagree.
+MODEL_DIMENSION = 32
+STATEMENT_DIMENSION = 16
+DEFAULT_LEARNING_RATE = 1e-3
+
 
 def persisted_edge_type_count(
     document: dict[str, Any], root: Path, *, arrays: dict[str, np.ndarray] | None = None
@@ -85,6 +93,10 @@ class PublicationFeatureProvider(RandomProjectionProvider):
             raise ValueError("publication vectors must be a float32 matrix")
         if publication_evidence.dtype != torch.float32 or publication_evidence.shape != (publication_vectors.shape[0],):
             raise ValueError("publication evidence must be one float32 value per statement")
+        if not bool(torch.isfinite(publication_vectors).all()):
+            raise ValueError("publication vectors contain nonfinite values")
+        if not bool(torch.isfinite(publication_evidence).all()):
+            raise ValueError("publication evidence contains nonfinite values")
         self.register_buffer("publication_vectors", publication_vectors, persistent=False)
         self.register_buffer("publication_evidence", publication_evidence, persistent=False)
         self.publication_projection = nn.Linear(publication_vectors.shape[1] + 1, statement_dimension, bias=False)
@@ -139,18 +151,20 @@ def build_model(document: dict[str, Any], root: Path, edge_type_count: int, seed
     relation_count = document["relations"]
     counts, numeric = load_feature_metadata(root)
     torch.manual_seed(seed)
-    encoder = RelationalAttentionEncoder(32, 16, edge_type_count)
-    decoder = ComplexDecoder(32, relation_count)
-    attributes = AuxiliaryAttributeDecoder(32, counts, numeric)
+    encoder = RelationalAttentionEncoder(MODEL_DIMENSION, STATEMENT_DIMENSION, edge_type_count)
+    decoder = ComplexDecoder(MODEL_DIMENSION, relation_count)
+    attributes = AuxiliaryAttributeDecoder(MODEL_DIMENSION, counts, numeric)
     features: FeatureProvider
     if document.get("statement_attributes"):
         store = StatementAttributeStore.model_validate(document["statement_attributes"])
-        features = StatementAttributeProvider(32, 16, relation_count, seed, store, root)
+        features = StatementAttributeProvider(MODEL_DIMENSION, STATEMENT_DIMENSION, relation_count, seed, store, root)
     elif document.get("semantic"):
         store = SemanticFeatureStore.model_validate(document["semantic"])
-        features = StatementSemanticFeatureProvider(32, 16, relation_count, seed, store, root)
+        features = StatementSemanticFeatureProvider(
+            MODEL_DIMENSION, STATEMENT_DIMENSION, relation_count, seed, store, root
+        )
     else:
-        features = RandomProjectionProvider(32, 16, relation_count, seed)
+        features = RandomProjectionProvider(MODEL_DIMENSION, STATEMENT_DIMENSION, relation_count, seed)
     dense = document.get("features", {}).get("dense")
     if dense is not None:
         if dense.get("schema_version") != 1:
@@ -161,8 +175,8 @@ def build_model(document: dict[str, Any], root: Path, edge_type_count: int, seed
         if publication_store.statements != document["statements"]:
             raise ValueError("publication features and dataset statements are not aligned")
         features = PublicationFeatureProvider(
-            32,
-            16,
+            MODEL_DIMENSION,
+            STATEMENT_DIMENSION,
             relation_count,
             seed,
             torch.from_numpy(publication_store.vectors.load(root)),
@@ -185,6 +199,7 @@ def config_hash(
         "snapshot_id": document.get("snapshot_id"),
         "learning_rate": learning_rate,
         "seed": seed,
+        "dimension": MODEL_DIMENSION,
         "auxiliary_weight": auxiliary_weight,
         "publication_feature_key": (document.get("publications") or {}).get("feature_key"),
         "model_version": 5,
@@ -427,7 +442,7 @@ def train_batches(
     root: Path,
     *,
     epochs: int = 1,
-    learning_rate: float = 1e-3,
+    learning_rate: float = DEFAULT_LEARNING_RATE,
     seed: int = 20261110,
     checkpoint_path: Path | None = None,
     device: Device = "auto",

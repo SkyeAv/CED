@@ -111,6 +111,15 @@ class StatementAttributeProvider(nn.Module):
         self.categorical_head = AttributeAutoencoderHead(store.dimension, statement_dimension)
         self.numeric_encoder = nn.Linear(store.numeric_fields, statement_dimension)
         self.numeric_decoder = nn.Linear(statement_dimension, store.numeric_fields)
+        # The store schema pins declared widths, but the restored tensor payload is
+        # what the projections actually multiply. Nonfinite or mis-shaped payloads
+        # must fail here, not as silent garbage or a deep matmul error mid-training.
+        if self.categorical_vectors.shape[-1] != store.dimension:
+            raise ValueError("statement categorical vector width does not match the encoded dimension")
+        if not bool(torch.isfinite(self.categorical_vectors).all()):
+            raise ValueError("statement categorical vectors contain nonfinite values")
+        if self.numeric_value.numel() and not bool(torch.isfinite(self.numeric_value).all()):
+            raise ValueError("statement numeric attributes contain nonfinite values")
 
     @staticmethod
     def _load(reference: TensorRef, root: Path) -> torch.Tensor:

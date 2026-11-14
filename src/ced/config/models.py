@@ -134,7 +134,7 @@ class BatchSettings(ConfigBase):
 class EvaluationSettings(ConfigBase):
     family_prefix: str = "CED:Family_"
     hits: list[int] = Field(default=[1, 3, 10])
-    selection_metric: str = "ced_family.mrr"
+    selection_metric: str = "hits@10"
 
 
 class AnalysisSettings(ConfigBase):

@@ -1,6 +1,7 @@
 schema_version: 1
 name: ced
 enabled: true
+groups: [production]
 adapter: tablassert
 acquisition:
   backend: local

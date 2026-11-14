@@ -3,7 +3,7 @@ schema_version: 1
 name: clinical-trials
 enabled: true
 adapter: clinical_trials
-groups: [clinical-trials]
+groups: [clinical-trials, production]
 acquisition:
   backend: http
   connections: 4

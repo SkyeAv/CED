@@ -66,6 +66,17 @@ def _ranges(starts: torch.Tensor, ends: torch.Tensor) -> tuple[torch.Tensor, tor
     return rows, positions
 
 
+def require_dense_dimension(shape: list[int], dimension: int) -> None:
+    """Reject cache parts whose restored width differs from the encoded dimension.
+
+    Encode pipelines pin every cache part to the encoder dimension; a mismatch means
+    the cache was written by a different encoder, and the projection heads would
+    silently consume misaligned rows instead of failing at restore time.
+    """
+    if len(shape) != 2 or shape[-1] != dimension:
+        raise ValueError("dense text part width does not match the encoded dimension")
+
+
 class SemanticNodeHead(nn.Module):
     """Attention over semantic tokens, followed by a residual bottleneck autoencoder."""
 
@@ -146,6 +157,8 @@ class SemanticFeatureProvider(nn.Module):
             self.store.node.category_vocabulary_size,
         )
         self.qualifier_projection = nn.Linear(self.store.dimension, 16, bias=False)
+        for part in self.store.parts:
+            require_dense_dimension(part.shape, self.store.dimension)
         table = pq.read_table(root / self.store.index.path, columns=["owner_index", "row", "role"])
         owners = np.array(table["owner_index"].to_numpy(zero_copy_only=False), dtype=np.int64, copy=True, order="C")
         rows = np.array(table["row"].to_numpy(zero_copy_only=False), dtype=np.int64, copy=True, order="C")

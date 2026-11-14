@@ -96,14 +96,16 @@ def _retry(settings: RuntimeConfig, action: Callable[[], Any]) -> Any:
     raise RuntimeError("unreachable retry state")
 
 
-def prepare_run_directory(runtime: RuntimeConfig, dataset: str, mode: str) -> Path:
+def prepare_run_directory(
+    runtime: RuntimeConfig, dataset: str, mode: str, *, dimension: int, learning_rate: float
+) -> Path:
     root = runtime.artifact_path("datasets", dataset)
     manifest = json.loads((root / "manifest.json").read_text())
     validate_checksums(root, manifest["checksums"])
     stamp = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%SZ")
-    identity = hashlib.sha256(f"{dataset}\0{mode}\0{stamp}\0{runtime.modal.model_dump_json()}".encode()).hexdigest()[
-        :16
-    ]
+    identity = hashlib.sha256(
+        f"{dataset}\0{mode}\0{stamp}\0{runtime.modal.model_dump_json()}\0{dimension}\0{learning_rate}".encode()
+    ).hexdigest()[:16]
     run = runtime.artifact_path("runs", f"{mode}-{dataset[:12]}-{identity}")
     run.mkdir(parents=True, exist_ok=False)
     atomic_write_json(
@@ -113,6 +115,8 @@ def prepare_run_directory(runtime: RuntimeConfig, dataset: str, mode: str) -> Pa
             "mode": mode,
             "run_id": run.name,
             "created_utc": stamp,
+            "dimension": dimension,
+            "learning_rate": learning_rate,
             "modal": runtime.modal.model_dump(mode="json"),
         },
     )
@@ -234,12 +238,12 @@ TRAINING_PROGRESS_SCHEMA = pa.schema(
 
 
 def _training_identity(plan: TransferPlan, seed: int, overrides: Mapping[str, Any]) -> str:
-    from ced.model.training import config_hash
+    from ced.model.training import DEFAULT_LEARNING_RATE, config_hash
 
     document = json.loads((plan.root / "manifest.json").read_text())
     return config_hash(
         document,
-        learning_rate=float(overrides.get("learning_rate", 1e-3)),
+        learning_rate=float(overrides.get("learning_rate", DEFAULT_LEARNING_RATE)),
         seed=seed,
         auxiliary_weight=float(overrides.get("auxiliary_weight", 0.1)),
         attribute_weight=float(overrides.get("attribute_weight", 0.1)),

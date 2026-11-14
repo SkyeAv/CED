@@ -132,10 +132,12 @@ def create_app(
         from ced.model.training import train_batches
 
         root = _prepare(payload, volume)
+        from ced.model.training import DEFAULT_LEARNING_RATE
+
         metrics = train_batches(
             root,
             epochs=payload["epochs"],
-            learning_rate=payload.get("learning_rate", 1e-3),
+            learning_rate=payload.get("learning_rate", DEFAULT_LEARNING_RATE),
             seed=payload["seed"],
             checkpoint_path=Path(payload["checkpoint_path"]),
             device=payload.get("device", "cuda"),
@@ -317,7 +319,11 @@ def train_remote(
             raise ValueError("resume run identity does not match the requested dataset and mode")
         validate_training_resume(plan, run_root, seed=seed)
     else:
-        run_root = prepare_run_directory(runtime, dataset, "train")
+        from ced.model.training import DEFAULT_LEARNING_RATE, MODEL_DIMENSION
+
+        run_root = prepare_run_directory(
+            runtime, dataset, "train", dimension=MODEL_DIMENSION, learning_rate=DEFAULT_LEARNING_RATE
+        )
     confirm_paid(plan, runtime, assume_yes=assume_yes)
     with modal.Volume.ephemeral(version=2) as volume:
         app, functions = create_app(runtime, volume, f"ced-train-{run_root.name}")

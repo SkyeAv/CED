@@ -2,7 +2,7 @@ schema_version: 1
 name: gene2phenotype
 enabled: true
 adapter: kgx_ndjson
-groups: [translator]
+groups: [translator, production]
 acquisition:
   backend: http
   connections: 8
