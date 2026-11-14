@@ -5,7 +5,7 @@ import shutil
 import sys
 import time
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -52,10 +52,12 @@ class ModalVolumeAdapter(VolumeClient):
         self.volume = volume
 
     def upload(self, files: Mapping[str, Path]) -> None:
+        # `batch_upload` writes through VolumePutFiles and finalizes on context exit. An explicit
+        # commit here is both redundant and fatal: modal>=1.6 restricts commit()/reload() to
+        # containers that mount the volume, and this adapter always runs client-side.
         with self.volume.batch_upload(force=True) as batch:
             for remote, local in files.items():
                 batch.put_file(str(local), remote)
-        self.volume.commit()
 
     def download(self, remote: str, local: Path) -> None:
         local.parent.mkdir(parents=True, exist_ok=True)
@@ -63,11 +65,9 @@ class ModalVolumeAdapter(VolumeClient):
             self.volume.read_file_into_fileobj(remote, stream)
 
     def remove(self, remote: str, *, recursive: bool = False) -> None:
-        try:
+        # VolumeRemoveFile is a durable server-side call, so no client-side commit follows.
+        with suppress(FileNotFoundError):
             self.volume.remove_file(remote, recursive=recursive)
-            self.volume.commit()
-        except FileNotFoundError:
-            pass
 
     def list(self, prefix: str) -> list[str]:
         return [entry.path for entry in self.volume.listdir(prefix, recursive=True)]
