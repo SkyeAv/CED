@@ -27,7 +27,7 @@ from ced.modal_plan import (
     validate_checkpoint,
     validate_training_resume,
 )
-from ced.preflight import require_cpu_worker
+from ced.preflight import require_cpu_worker, require_modal_credentials
 
 
 class TextCache(Protocol):
@@ -247,6 +247,7 @@ def create_app(
 
 
 def confirm_paid(plan: TransferPlan, runtime: RuntimeConfig, *, assume_yes: bool, gpu: str | None = None) -> None:
+    require_modal_credentials()
     message = (
         f"Start a paid Modal GPU {plan.mode} job using {gpu or runtime.modal.gpu}, "
         f"{len(plan.groups)} batch group(s), and {human_size(plan.total_bytes)} of ephemeral transfer storage?"

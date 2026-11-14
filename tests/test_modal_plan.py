@@ -909,12 +909,24 @@ def test_empty_text_encoding_returns_before_modal(tmp_path: Path, monkeypatch: p
     assert not (tmp_path / "text-modal.partial").exists()
 
 
-def test_paid_modal_confirmation_requires_explicit_approval(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_paid_modal_confirmation_requires_explicit_approval(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     pytest.importorskip("modal")
     from ced.modal_app import confirm_paid
 
     config = runtime(tmp_path)
     plan = TransferPlan(mode="train", root=tmp_path, shared={}, groups=[])
+
+    # Credentials are a precondition: refuse before prompting, paying, or transferring.
+    monkeypatch.delenv("MODAL_TOKEN_ID", raising=False)
+    monkeypatch.delenv("MODAL_TOKEN_SECRET", raising=False)
+    monkeypatch.setenv("MODAL_CONFIG_PATH", str(tmp_path / "absent-modal.toml"))
+    with pytest.raises(RuntimeError, match="Modal credentials are unavailable"):
+        confirm_paid(plan, config, assume_yes=True)
+
+    monkeypatch.setenv("MODAL_TOKEN_ID", "ak-test")
+    monkeypatch.setenv("MODAL_TOKEN_SECRET", "sk-test")
     confirm_paid(plan, config, assume_yes=True)
     assert "Approved by --yes" in capsys.readouterr().out
     confirm_paid(plan, config, assume_yes=True, gpu="L4")
@@ -966,3 +978,61 @@ def test_spend_ledger_records_paid_attempts_and_failures(tmp_path: Path) -> None
     assert summary["gpu_seconds_by_gpu"] == {"L4": summary["gpu_seconds"]}
     assert summary["gpu_hours"] == pytest.approx(summary["gpu_seconds"] / 3600, abs=1e-4)
     assert spend_ledger_path(config) == config.artifact_path("modal", "spend-ledger.jsonl")
+
+
+def test_paid_stages_fail_fast_without_modal_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Empty tokens must fail before shipping the anti-join, not inside Modal auth.
+
+    Why: the SDK raises AuthError only once a volume is created, which for text
+    encoding is after a multi-million-row anti-join and a paid-run confirmation.
+    A complete cache must still be reusable without any credential.
+    """
+    pytest.importorskip("modal")
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from ced.modal_app import encode_text_remote
+    from ced.preflight import modal_credential_source, require_modal_credentials
+
+    monkeypatch.setattr("ced.modal_app.require_cpu_worker", lambda config: None)
+    monkeypatch.delenv("MODAL_TOKEN_ID", raising=False)
+    monkeypatch.delenv("MODAL_TOKEN_SECRET", raising=False)
+    monkeypatch.setenv("MODAL_CONFIG_PATH", str(tmp_path / "absent-modal.toml"))
+    assert modal_credential_source() is None
+    with pytest.raises(RuntimeError, match="Modal credentials are unavailable"):
+        require_modal_credentials()
+
+    class CompleteCache:
+        """Satisfies the TextCache protocol without touching a real embedding cache."""
+
+        def manifest(self) -> dict[str, Any]:
+            return {"rows": 0, "parts": []}
+
+        def adopt_parts(
+            self, encoded: Path, missing: Path, *, input_row_start: int = 0, rows: int | None = None
+        ) -> int:
+            raise AssertionError("no encoded parts may be adopted without a paid run")
+
+    config = runtime(tmp_path)
+    cache = CompleteCache()
+    schema = pa.schema([("text_sha256", pa.string()), ("text", pa.string())])
+    missing = tmp_path / "missing.parquet"
+    pq.write_table(pa.table({"text_sha256": ["aa"], "text": ["node name"]}, schema=schema), missing)
+    with pytest.raises(RuntimeError, match="Modal credentials are unavailable"):
+        encode_text_remote(config, missing, cache, assume_yes=True)
+
+    complete = tmp_path / "complete.parquet"
+    pq.write_table(pa.table({"text_sha256": [], "text": []}, schema=schema), complete)
+    encode_text_remote(config, complete, cache, assume_yes=True)
+
+    monkeypatch.setenv("MODAL_TOKEN_ID", "ak-test")
+    monkeypatch.setenv("MODAL_TOKEN_SECRET", "sk-test")
+    assert modal_credential_source() == "environment"
+    require_modal_credentials()
+
+    monkeypatch.delenv("MODAL_TOKEN_ID")
+    profile = tmp_path / "modal.toml"
+    profile.write_text("[profile]\n", encoding="utf-8")
+    monkeypatch.setenv("MODAL_CONFIG_PATH", str(profile))
+    assert modal_credential_source() == str(profile)
+    require_modal_credentials()

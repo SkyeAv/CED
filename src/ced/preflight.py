@@ -18,6 +18,32 @@ def require_cpu_worker(config: RuntimeConfig) -> None:
         raise RuntimeError("wenceslaus CPU workers may not exceed four")
 
 
+def modal_credential_source() -> str | None:
+    """Where Modal credentials would come from, or None when they are absent.
+
+    Mirrors the SDK's own resolution order: token environment variables first, then
+    the profile file at ``MODAL_CONFIG_PATH`` or ``~/.modal.toml``.
+    """
+    if os.environ.get("MODAL_TOKEN_ID") and os.environ.get("MODAL_TOKEN_SECRET"):
+        return "environment"
+    config = Path(os.environ.get("MODAL_CONFIG_PATH") or Path.home() / ".modal.toml")
+    return str(config) if config.is_file() else None
+
+
+def require_modal_credentials() -> None:
+    """Fail before a paid stage starts when no Modal credential is reachable.
+
+    Why: the SDK raises ``AuthError`` deep inside volume creation, after the CPU
+    anti-join and the paid-run confirmation. Naming the missing credential up front
+    turns that into an actionable error, while credential-free cache reuse stays legal.
+    """
+    if modal_credential_source() is None:
+        raise RuntimeError(
+            "Modal credentials are unavailable: set MODAL_TOKEN_ID and MODAL_TOKEN_SECRET, or run "
+            "`modal token set` to write ~/.modal.toml (MODAL_CONFIG_PATH overrides the location)"
+        )
+
+
 def require_program(name: str) -> str:
     path = shutil.which(name)
     if path is None:
