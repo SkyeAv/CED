@@ -19,12 +19,12 @@ import pytest
 import torch
 
 from ced.acquisition.base import sha256_file
-from ced.config.models import RuntimeConfig, SplitSettings
+from ced.config.models import BatchSettings, PreprocessingSettings, RuntimeConfig, SplitSettings
 from ced.kg.audit import validate_checksums
 from ced.kg.writer import ATTRIBUTE_SCHEMA, NODE_SCHEMA, PREDICATE_SCHEMA, STATEMENT_SCHEMA
 from ced.model.encoding import RandomTextEncoder, encode_batches, encode_dataset_text, encoding_dimension
 from ced.model.feature_index import FeatureIndex
-from ced.model.prepare import prepare_dataset
+from ced.model.prepare import dataset_identity, prepare_dataset, resolve_sampling_backend
 from ced.model.schemas import TensorRef
 from ced.model.split import group_split, split_bounds, statement_group
 
@@ -214,6 +214,84 @@ def test_prepare_dataset_streams_topology_and_features(tmp_path: Path, monkeypat
     assert np.array_equal(batch_types[:half], batch_types[half:])
     assert int(batch_types.max()) < manifest["edge_type_count"]
     assert graph["negative"]["subject"]["shape"][1] == runtime.split.negatives
+
+
+def test_sampling_backend_dispatch() -> None:
+    """Auto dispatch keeps the conservative size threshold; explicit backends override it."""
+    base = BatchSettings()
+    assert resolve_sampling_backend(base, statements=100_000, entities=200_000) == "memory"
+    assert resolve_sampling_backend(base, statements=100_001, entities=200_000) == "disk"
+    assert resolve_sampling_backend(base, statements=100_000, entities=200_001) == "disk"
+    forced_memory = base.model_copy(update={"sampling_backend": "memory"})
+    assert resolve_sampling_backend(forced_memory, statements=10**8, entities=10**8) == "memory"
+    forced_disk = base.model_copy(update={"sampling_backend": "disk"})
+    assert resolve_sampling_backend(forced_disk, statements=1, entities=1) == "disk"
+
+
+def test_dataset_identity_separates_batch_settings() -> None:
+    """Batch settings change persisted tensors and the sampler, so they enter identity."""
+    kwargs = {"snapshot": "s", "split": SplitSettings(), "preprocessing": PreprocessingSettings(), "view": "full"}
+    base = dataset_identity(**kwargs)
+    assert base == dataset_identity(**kwargs, batch=None)
+    assert base == dataset_identity(**kwargs, batch=BatchSettings())
+    distinct = [
+        BatchSettings(node_limit=2048),
+        BatchSettings(neighbor_fanout=[8, 4]),
+        BatchSettings(sampling_backend="memory"),
+        BatchSettings(sampling_backend="disk"),
+    ]
+    identities = {dataset_identity(**kwargs, batch=changed) for changed in distinct}
+    assert base not in identities
+    assert len(identities) == len(distinct)
+
+
+def test_prepare_dataset_records_resolved_backend(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The manifest records the sampler and batch configuration that ran."""
+    _, dataset, runtime = prepare(tmp_path, monkeypatch)
+    manifest = json.loads((dataset / "manifest.json").read_text())
+    assert manifest["sampling_backend"] == "memory"
+    assert manifest["batch"] == runtime.batch.model_dump(mode="json")
+
+
+def test_prepare_dataset_forced_disk_backend_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A forced disk backend runs the sqlite sampler and keeps supervision train-only.
+
+    Why: DiskGraph is the bounded-memory production path; it must produce batches whose
+    supervision survives neighborhood injection and whose message set never contains a
+    held-out statement, even though its neighborhood RNG differs from the in-memory one.
+    """
+    monkeypatch.setattr("ced.model.prepare.require_cpu_worker", lambda runtime: None)
+    runtime = RuntimeConfig.model_validate(
+        {
+            "remote_project": str(tmp_path),
+            "artifact_root": str(tmp_path / "artifacts"),
+            "cpu_workers": 4,
+            "memory_limit": "4GB",
+            "disk_reserve_gb": 0.5,
+            "batch": {"sampling_backend": "disk"},
+        }
+    )
+    write_snapshot(runtime.artifact_path("snapshots", "snapshot"))
+    dataset = prepare_dataset(runtime, "snapshot")
+    manifest = json.loads((dataset / "manifest.json").read_text())
+    assert manifest["sampling_backend"] == "disk"
+    assert manifest["batch"]["sampling_backend"] == "disk"
+    assert manifest["dataset_id"] == dataset_identity(
+        "snapshot", split=runtime.split, preprocessing=runtime.preprocessing, view="full", batch=runtime.batch
+    )
+    split = TensorRef.model_validate(manifest["tensors"]["split"]).load(dataset)
+    train = set(map(int, np.flatnonzero(split == 0)))
+    held_out = set(map(int, np.flatnonzero(split != 0)))
+    train_batches = [example for example in manifest["batches"] if example["split"] == "train"]
+    assert train_batches, "no train batches were emitted"
+    for example in train_batches:
+        graph = example["graph"]
+        messages = set(map(int, TensorRef.model_validate(graph["statement_id"]).load(dataset)))
+        supervision = set(map(int, TensorRef.model_validate(graph["positive_statement_id"]).load(dataset)))
+        assert supervision, "train batch lost its supervision statements"
+        assert supervision <= train
+        assert messages.isdisjoint(held_out)
+        assert supervision <= messages
 
 
 def test_prepare_dataset_is_deterministic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

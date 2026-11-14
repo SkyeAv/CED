@@ -6,7 +6,7 @@ from typing import Literal
 import numpy as np
 from pydantic import Field, model_validator
 
-from ced.config.models import ConfigBase
+from ced.config.models import BatchSettings, ConfigBase
 from ced.kg.audit import validate_checksums
 from ced.model.tensors import DEFAULT_COLUMN, read_tensor
 
@@ -317,6 +317,10 @@ class DatasetManifest(ConfigBase):
     seed: int
     view: Literal["full", "treatment_free"] = "full"
     unresolved_family_contexts: int = Field(default=0, ge=0)
+    # Resolved shard sampler and batch settings that produced these artifacts.
+    # Optional so manifests written before the fields existed still load.
+    sampling_backend: Literal["memory", "disk"] | None = None
+    batch: BatchSettings | None = None
     clinical_groups: list[ClinicalGroupManifest] = Field(default_factory=list)
     fit_split: Literal["train", "all"] = "train"
     entities: int = Field(gt=0)

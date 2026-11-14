@@ -50,6 +50,46 @@ and `encode-text`; these commands currently publish unless explicitly disabled.
 
 ## Integrity and execution
 
+- Dataset preparation selects its shard sampler explicitly. `auto` (the default) keeps
+  the conservative threshold: in-memory sampling at or below 100k statements and 200k
+  nodes, disk-backed sampling above. Production preparation forces the in-memory
+  sampler with `CED_SAMPLING_BACKEND=memory`:
+
+  ```sh
+  CED_SAMPLING_BACKEND=memory uv run --no-sync ced prepare <snapshot-id> --no-upload
+  ```
+
+  On the 6.245M-statement, 1.41M-node production snapshot the in-memory sampler stays
+  under a 1 GiB peak RSS; the disk sampler's per-shard sqlite OFFSET negatives and
+  neighborhood scans are slower there. Batch settings (`node_limit`,
+  `neighbor_fanout`, `sampling_backend`) are part of the dataset identity (topology-v8):
+  negative outputs are pinned equal across samplers, but neighborhood outputs are not
+  byte-identical, so memory-mode and disk-mode preparations never share a dataset id
+  and partial/resume runs cannot mix them.
+
+- Batch-shard tensors are plain safetensors by default. The lossless `zstd` option
+  writes checksummed `.safetensors.zst` frames (zstandard level 3, single-threaded)
+  instead; arrays decode byte-exactly, so scientific content, sampling, splits and
+  negatives are unchanged. Compression is part of the dataset identity, so the opt-in
+  run gets its own id. Production opt-in combines the three explicit overrides:
+
+  ```sh
+  CED_SAMPLING_BACKEND=memory CED_BATCH_TENSOR_COMPRESSION=zstd CED_SPLIT_NEGATIVES=32 \
+    uv run --no-sync ced prepare <snapshot-id> --no-upload
+  ```
+
+  Measured on three production shards at 62 positives each: raw safetensors 1.16-1.26 MB
+  compress to 123-132 KB with 8-9 ms compress+decode per shard. The uncompressed 6.245M-statement
+  shard set at 62 positives would occupy roughly 95 GiB per view against about 110 GiB free,
+  so compression recovers the capacity headroom that pair, embedding and publication sources
+  need. These figures come from shard samples, not a full pipeline run; verify end-to-end on
+  the first production preparation.
+
+  Keep the checked-in defaults (`auto`, `none`) static; every production override stays
+  explicit. `read_tensor` decodes `.safetensors.zst` transparently and refuses corrupt,
+  truncated or oversized frames before allocating, and `TensorRef` checksums validate the
+  compressed bytes.
+
 - Resolve the primary fullmap symlink before lookup so Rust can find its sibling
   shards. Reuse the installed fullmap; never download/build it here.
 - Canonical node merging now orders mapping status deterministically. Previously

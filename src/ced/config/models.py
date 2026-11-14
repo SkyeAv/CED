@@ -129,6 +129,14 @@ class PublicationEmbeddingSettings(RetryPolicy):
 class BatchSettings(ConfigBase):
     node_limit: int = Field(default=4096, gt=0)
     neighbor_fanout: list[int] = Field(default=[16, 8])
+    # Shard sampler: 'auto' keeps the conservative 100k-statement/200k-node in-memory
+    # threshold; explicit 'memory' or 'disk' overrides it. The two samplers produce
+    # equal negatives but not identical neighborhoods, so the choice is part of identity.
+    sampling_backend: Literal["auto", "memory", "disk"] = "auto"
+    # Lossless batch-shard tensor compression: 'none' keeps byte-identical safetensors
+    # shards; 'zstd' writes .safetensors.zst frames instead. Scientific content is
+    # unchanged either way, so the choice only changes storage and is part of identity.
+    tensor_compression: Literal["none", "zstd"] = "none"
 
 
 class EvaluationSettings(ConfigBase):

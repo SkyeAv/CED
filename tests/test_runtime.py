@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from ced.cli import encode_text
-from ced.config.loader import _expand_env
+from ced.config.loader import _expand_env, load_runtime
 from ced.config.models import RuntimeConfig, SplitSettings, TextEncodingSettings
 from ced.preflight import require_cpu_worker
 from ced.remote import RemoteExecutor, run_quality_gate
@@ -22,6 +22,14 @@ def test_environment_expansion(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _expand_env("${CED_MISSING_VALUE:-fallback}") == "fallback"
     with pytest.raises(ValueError, match="CED_MISSING_VALUE"):
         _expand_env("${CED_MISSING_VALUE}")
+
+
+def test_split_negatives_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    default_path = Path(__file__).parents[1] / "src" / "ced" / "config" / "default.yaml"
+    monkeypatch.delenv("CED_SPLIT_NEGATIVES", raising=False)
+    assert load_runtime(default_path).split.negatives == 16
+    monkeypatch.setenv("CED_SPLIT_NEGATIVES", "64")
+    assert load_runtime(default_path).split.negatives == 64
 
 
 def test_worker_environment_caps_all_thread_pools(tmp_path: Path) -> None:

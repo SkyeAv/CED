@@ -3,13 +3,14 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Literal
 
 import duckdb
 import numpy as np
 import pyarrow.parquet as pq
 
 from ced.acquisition.base import atomic_write_json, sha256_file
-from ced.config.models import PreprocessingSettings, RuntimeConfig, SplitSettings
+from ced.config.models import BatchSettings, PreprocessingSettings, RuntimeConfig, SplitSettings
 from ced.kg.audit import validate_checksums
 from ced.model.contexts import (
     CLINICAL_ID_SQL_PATTERN,
@@ -23,28 +24,60 @@ from ced.model.pruning import prune_isolated_trees
 from ced.model.schemas import ClinicalGroupManifest, DatasetManifest, TensorRef, VocabularyArtifact
 from ced.model.shards import _edge_type_ids, write_batch_shards
 from ced.model.split import split_bounds
-from ced.model.tensors import write_tensor
+from ced.model.tensors import write_tensor, write_tensor_compressed
 from ced.preflight import require_cpu_worker, require_disk
 
 
-def dataset_identity(snapshot: str, *, split: SplitSettings, preprocessing: PreprocessingSettings, view: str) -> str:
+def dataset_identity(
+    snapshot: str,
+    *,
+    split: SplitSettings,
+    preprocessing: PreprocessingSettings,
+    view: str,
+    batch: BatchSettings | None = None,
+) -> str:
     """Hash every preparation input that changes the persisted dataset artifacts.
 
     ``SplitSettings`` carries ``negatives``, so a different negative-sampling budget
     yields a different dataset id and shard set. Without that, a 32-negative and a
     64-negative run could share one dataset directory and silently mix incompatible
     training batches under a single identity.
+
+    ``BatchSettings`` is hashed too: ``node_limit`` and ``neighbor_fanout`` change the
+    persisted neighborhood tensors, and the ``sampling_backend`` choice changes which
+    sampler emitted them. Negative outputs are pinned equal across backends, but
+    neighborhood outputs are not generally byte-identical (numpy choice versus
+    reservoir RNG), so memory-mode and disk-mode shards must never share one id or
+    a partial/resume run could mix them.
     """
+    batch = batch or BatchSettings()
     return hashlib.sha256(
-        f"{snapshot}\0{split.model_dump_json()}\0{preprocessing.model_dump_json()}\0{view}\0topology-v7".encode()
+        f"{snapshot}\0{split.model_dump_json()}\0{preprocessing.model_dump_json()}\0{batch.model_dump_json()}\0{view}\0topology-v8".encode()
     ).hexdigest()
 
 
-def save_tensor(root: Path, name: str, values: np.ndarray) -> TensorRef:
-    """Serialize one in-memory tensor to safetensors and return its manifest reference."""
+def resolve_sampling_backend(batch: BatchSettings, *, statements: int, entities: int) -> Literal["memory", "disk"]:
+    """Pick the shard sampler; an explicit backend overrides the conservative threshold."""
+    if batch.sampling_backend != "auto":
+        return batch.sampling_backend
+    return "memory" if statements <= 100_000 and entities <= 200_000 else "disk"
+
+
+def save_tensor(
+    root: Path, name: str, values: np.ndarray, *, compression: Literal["none", "zstd"] = "none"
+) -> TensorRef:
+    """Serialize one in-memory tensor to safetensors and return its manifest reference.
+
+    ``compression="zstd"`` writes a checksummed .safetensors.zst frame; the default
+    keeps the byte-identical plain safetensors artifacts of the frozen reference.
+    """
     array = np.ascontiguousarray(values)
-    path = root / f"{name}.safetensors"
-    write_tensor(path, array)
+    if compression == "zstd":
+        path = root / f"{name}.safetensors.zst"
+        write_tensor_compressed(path, array)
+    else:
+        path = root / f"{name}.safetensors"
+        write_tensor(path, array)
     return TensorRef(path=path.name, dtype=str(array.dtype), shape=list(array.shape), sha256=sha256_file(path))
 
 
@@ -55,7 +88,9 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str, *, treatment_free: bo
     manifest = json.loads((source / "manifest.json").read_text())
     validate_checksums(source, json.loads((source / "checksums.json").read_text()))
     view = "treatment_free" if treatment_free else "full"
-    dataset_id = dataset_identity(snapshot, split=runtime.split, preprocessing=runtime.preprocessing, view=view)
+    dataset_id = dataset_identity(
+        snapshot, split=runtime.split, preprocessing=runtime.preprocessing, view=view, batch=runtime.batch
+    )
     target = runtime.artifact_path("datasets", dataset_id)
     if target.exists():
         raise FileExistsError(target)
@@ -199,8 +234,10 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str, *, treatment_free: bo
         relation_count = connection.execute("SELECT count(*) FROM relations").fetchone()
         assert relation_count is not None
         fields, feature_artifact = prepare_features(connection, source, root, entity_count, total)
-        # The in-memory positive filter is only acceptable for small graphs; production shards use DiskGraph.
-        in_memory = total <= 100_000 and entity_count <= 200_000
+        # An explicit backend overrides the conservative size threshold; production
+        # snapshots with a bounded sampler budget force one instead of relying on `auto`.
+        backend = resolve_sampling_backend(runtime.batch, statements=total, entities=entity_count)
+        in_memory = backend == "memory"
         examples = write_batch_shards(root, arrays, runtime, in_memory=in_memory)
         checksums = {
             str(path.relative_to(root)): sha256_file(path)
@@ -242,6 +279,8 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str, *, treatment_free: bo
             seed=runtime.split.seed,
             view=view,
             unresolved_family_contexts=unresolved_contexts[0],
+            sampling_backend=backend,
+            batch=runtime.batch,
             clinical_groups=clinical_groups,
             pruning=pruning,
             entities=entity_count,

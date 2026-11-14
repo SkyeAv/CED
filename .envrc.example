@@ -15,6 +15,18 @@ export CED_ISOLATED_TREE_MAX_NODES=2
 export CED_DOWNLOAD_CONNECTIONS=8
 # Sources fetched concurrently by `ced fetch` (1-4).
 export CED_DOWNLOAD_JOBS=4
+# Negative samples per positive edge in prepared datasets (splits width).
+export CED_SPLIT_NEGATIVES=16
+# Shard sampler for `ced prepare`: auto uses the in-memory sampler up to 100k
+# statements/200k nodes and the disk sampler above. The measured 6.245M-statement
+# production snapshot fits the in-memory sampler under a 1 GiB peak RSS and is faster
+# there; set `memory` to force it. Neighborhoods differ between samplers, so each
+# choice produces its own dataset id.
+export CED_SAMPLING_BACKEND=auto
+# Lossless batch-shard tensor compression for `ced prepare`: `none` writes plain
+# safetensors, `zstd` writes .safetensors.zst frames (zstd level 3, checksummed).
+# Arrays stay exactly equal either way; each choice produces its own dataset id.
+export CED_BATCH_TENSOR_COMPRESSION=none
 # Text inference is independent of training's L40S GPU.
 export CED_TEXT_GPU=L4
 export PYTHONUTF8=1

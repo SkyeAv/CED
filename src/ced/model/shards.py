@@ -144,7 +144,7 @@ def write_batch_shards(
             directory.mkdir(parents=True)
 
             def save(name: str, values: np.ndarray, directory: Path = directory):
-                ref = save_tensor(directory, name, values)
+                ref = save_tensor(directory, name, values, compression=runtime.batch.tensor_compression)
                 ref.path = str((directory / ref.path).relative_to(root))
                 return ref
 

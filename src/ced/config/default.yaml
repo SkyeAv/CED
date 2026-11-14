@@ -32,10 +32,12 @@ split:
   train: 0.8
   validation: 0.1
   test: 0.1
-  negatives: 16
+  negatives: ${CED_SPLIT_NEGATIVES:-16}
 batch:
   node_limit: 4096
   neighbor_fanout: [16, 8]
+  sampling_backend: ${CED_SAMPLING_BACKEND:-auto}
+  tensor_compression: ${CED_BATCH_TENSOR_COMPRESSION:-none}
 evaluation:
   family_prefix: CED:Family_
   hits: [1, 3, 10]
