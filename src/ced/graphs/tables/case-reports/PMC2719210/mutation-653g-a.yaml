@@ -7,43 +7,42 @@ template:
   statement:
     subject:
       method: value
-      encoding: camurati-englemann disease
       prioritize:
-      - Disease
+        - PopulationOfIndividualOrganisms
       taxon_from: species_context_qualifier
     predicate: has_mutation
     object:
       method: value
       prioritize:
-      - SequenceVariant
+        - SequenceVariant
       taxon_from: species_context_qualifier
     qualifiers:
-    - qualifier: species_context_qualifier
-      method: value
-      encoding: homo sapiens
-      prioritize:
-      - OrganismTaxon
-    - qualifier: disease_context_qualifier
-      method: value
-      encoding: camurati-englemann disease
-      prioritize:
-      - Disease
+      - qualifier: species_context_qualifier
+        method: value
+        encoding: homo sapiens
+        prioritize:
+          - OrganismTaxon
+      - qualifier: disease_context_qualifier
+        method: value
+        encoding: camurati-engelmann disease
+        prioritize:
+          - Disease
   provenance:
     repo: PMC
     publication: PMC2719210
   annotations:
-  - annotation: study_size
-    method: value
-  - annotation: number_of_cases
-    method: value
+    - annotation: study_size
+      method: value
+    - annotation: number_of_cases
+      method: value
 sections:
-- statement:
-    subject:
-      encoding: Case_Report_PMC2719210
-    object:
-      encoding: 653G→A
-  annotations:
-  - annotation: study_size
-    encoding: 2
-  - annotation: number_of_cases
-    encoding: 2
+  - statement:
+      subject:
+        encoding: Case_Report_PMC2719210
+      object:
+        encoding: 653G→A
+    annotations:
+      - annotation: study_size
+        encoding: 2
+      - annotation: number_of_cases
+        encoding: 2

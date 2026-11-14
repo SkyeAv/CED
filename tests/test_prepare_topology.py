@@ -145,7 +145,7 @@ def test_prepare_dataset_streams_topology_and_features(tmp_path: Path, monkeypat
     _, dataset, runtime = prepare(tmp_path, monkeypatch)
     manifest = json.loads((dataset / "manifest.json").read_text())
 
-    assert manifest["schema_version"] == 4
+    assert manifest["schema_version"] == 5
     assert set(manifest["tensors"]) == {
         "head",
         "tail",

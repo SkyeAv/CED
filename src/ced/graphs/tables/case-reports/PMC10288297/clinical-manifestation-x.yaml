@@ -7,39 +7,39 @@ template:
   statement:
     subject:
       method: value
-      encoding: camurati-englemann disease
+      encoding: camurati-engelmann disease
       prioritize:
-      - Disease
+        - Disease
       taxon_from: species_context_qualifier
     predicate: affects
     object:
       method: value
       prioritize:
-      - PopulationOfIndividualOrganisms
+        - PopulationOfIndividualOrganisms
       taxon_from: species_context_qualifier
     qualifiers:
-    - qualifier: species_context_qualifier
-      method: value
-      encoding: homo sapiens
-      prioritize:
-      - OrganismTaxon
+      - qualifier: species_context_qualifier
+        method: value
+        encoding: homo sapiens
+        prioritize:
+          - OrganismTaxon
   provenance:
     repo: PMC
     publication: PMC10288297
   annotations:
-  - annotation: study_size
-    method: value
-  - annotation: effect_size
-    method: value
-  - annotation: effect_type
-    method: value
-    encoding: odds_ratio
+    - annotation: study_size
+      method: value
+    - annotation: effect_size
+      method: value
+    - annotation: effect_type
+      method: value
+      encoding: odds_ratio
 sections:
-- statement:
-    object:
-      encoding: Case_Report_PMC10288297
-  annotations:
-  - annotation: study_size
-    encoding: 1
-  - annotation: effect_size
-    encoding: 1.0
+  - statement:
+      object:
+        encoding: Case_Report_PMC10288297
+    annotations:
+      - annotation: study_size
+        encoding: 1
+      - annotation: effect_size
+        encoding: 1.0

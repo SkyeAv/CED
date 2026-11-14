@@ -8,31 +8,31 @@ template:
     subject:
       method: value
       prioritize:
-      - PopulationOfIndividualOrganisms
+        - PopulationOfIndividualOrganisms
       taxon_from: species_context_qualifier
     predicate: location_of
     object:
       method: value
       prioritize:
-      - GeographicLocation
+        - GeographicLocation
     qualifiers:
-    - qualifier: species_context_qualifier
-      method: value
-      encoding: homo sapiens
-      prioritize:
-      - OrganismTaxon
+      - qualifier: species_context_qualifier
+        method: value
+        encoding: homo sapiens
+        prioritize:
+          - OrganismTaxon
   provenance:
     repo: PMC
     publication: PMC12671855
   annotations:
-  - annotation: study_size
-    method: value
+    - annotation: study_size
+      method: value
 sections:
-- statement:
-    subject:
-      encoding: Case_Report_PMC12671855
-    object:
-      encoding: UK
-  annotations:
-  - annotation: study_size
-    encoding: 1
+  - statement:
+      subject:
+        encoding: Case_Report_PMC12671855
+      object:
+        encoding: United Kingdom
+    annotations:
+      - annotation: study_size
+        encoding: 1

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from itertools import combinations
 from typing import Any
 
 FAMILY_QUALIFIER_NAME = "population_context_qualifier"
@@ -56,10 +57,29 @@ def family_context_from_json(payload: str) -> str | None:
     return values[0] if values else None
 
 
-def family_context_sql(column: str = "qualifiers_json") -> str:
-    """DuckDB expression matching the simple scalar qualifier form used by curated tables."""
-    expressions = [f"json_extract_string({column}, '$.\"{key}\"')" for key in FAMILY_QUALIFIER_KEYS]
-    return f"coalesce({', '.join(expressions)})"
+CLINICAL_ID_SQL_PATTERN = r"^CED:(Family_[1-9][0-9]*|Case_Report_PMC[0-9]+)$"
+
+
+def _clinical_context_components(qualifier: str, subject: str, object_id: str) -> list[str]:
+    return [
+        f"CASE WHEN regexp_matches({expression}, '{CLINICAL_ID_SQL_PATTERN}') THEN {expression} ELSE NULL END"
+        for expression in (qualifier, subject, object_id)
+    ]
+
+
+def clinical_context_sql(qualifier: str, subject: str, object_id: str) -> str:
+    """Return a clinical split group, not a decoder feature identifying an endpoint."""
+    return f"coalesce({', '.join(_clinical_context_components(qualifier, subject, object_id))})"
+
+
+def clinical_context_conflict_sql(qualifier: str, subject: str, object_id: str) -> str:
+    """Detect contradictory clinical contexts instead of letting coalesce order choose one."""
+    components = _clinical_context_components(qualifier, subject, object_id)
+    conflicts = [
+        f"({left} IS NOT NULL AND {right} IS NOT NULL AND {left} <> {right})"
+        for left, right in combinations(components, 2)
+    ]
+    return f"({' OR '.join(conflicts)})"
 
 
 def is_treatment_predicate(predicate: str) -> bool:

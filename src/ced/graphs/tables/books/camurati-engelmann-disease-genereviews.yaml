@@ -34,7 +34,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#ced.T.camuratiengelmann_disease_frequenc'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: proximal muscle weakness, prioritize: [PhenotypicFeature] }
     annotations:
@@ -48,7 +48,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#ced.T.camuratiengelmann_disease_frequenc'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: waddling gait, prioritize: [PhenotypicFeature] }
     annotations:
@@ -60,7 +60,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#ced.T.camuratiengelmann_disease_frequenc'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: easy fatigability, prioritize: [PhenotypicFeature] }
     annotations:
@@ -72,7 +72,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#ced.T.camuratiengelmann_disease_frequenc'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: bone pain, prioritize: [PhenotypicFeature] }
     annotations:
@@ -89,7 +89,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#ced.T.camuratiengelmann_disease_frequenc'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hearing loss, prioritize: [PhenotypicFeature] }
     annotations:
@@ -101,7 +101,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#ced.T.camuratiengelmann_disease_frequenc'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: headache, prioritize: [PhenotypicFeature] }
     annotations:
@@ -114,7 +114,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: joint contracture, prioritize: [PhenotypicFeature] }
     annotations:
@@ -125,7 +125,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: bone tenderness, prioritize: [PhenotypicFeature] }
     annotations:
@@ -137,7 +137,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: cranial nerve deficit, prioritize: [PhenotypicFeature] }
     annotations:
@@ -150,7 +150,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Diagnosis_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hyperostosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -168,7 +168,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Diagnosis_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: cortical thickening, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -184,7 +184,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Diagnosis_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: increased bone diameter, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -200,7 +200,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Diagnosis_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: endosteal bony sclerosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -216,7 +216,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Diagnosis_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: narrowed medullary canal, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -233,7 +233,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hyperostosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -250,7 +250,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Diagnosis_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hyperostosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -266,7 +266,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Diagnosis_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hyperostosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -282,7 +282,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Diagnosis_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hyperostosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -298,7 +298,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Diagnosis_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hyperostosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -314,7 +314,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: osteosclerosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -331,7 +331,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Diagnosis_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: osteosclerosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -347,7 +347,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Diagnosis_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: osteosclerosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -363,7 +363,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: sclerosis of cranial nerve foramina, prioritize: [PhenotypicFeature] }
     annotations:
@@ -374,7 +374,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: narrowing of the external auditory meatus, prioritize: [PhenotypicFeature] }
     annotations:
@@ -385,7 +385,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: narrowing of the oval window, prioritize: [PhenotypicFeature] }
     annotations:
@@ -396,7 +396,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: narrowing of the round window, prioritize: [PhenotypicFeature] }
     annotations:
@@ -407,7 +407,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: narrowing of the internal auditory canal, prioritize: [PhenotypicFeature] }
     annotations:
@@ -419,7 +419,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: bony encroachment of the ossicles, prioritize: [PhenotypicFeature] }
     annotations:
@@ -430,7 +430,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: small sella, prioritize: [PhenotypicFeature] }
     annotations:
@@ -443,7 +443,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: pituitary compression, prioritize: [PhenotypicFeature] }
     annotations:
@@ -458,7 +458,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: poor muscular development, prioritize: [PhenotypicFeature] }
     annotations:
@@ -470,7 +470,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: decreased muscle mass, prioritize: [PhenotypicFeature] }
     annotations:
@@ -483,7 +483,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: difficulty rising from a sitting position, prioritize: [PhenotypicFeature] }
     annotations:
@@ -494,7 +494,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: delayed onset of walking, prioritize: [PhenotypicFeature] }
     annotations:
@@ -505,7 +505,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: limited ambulation, prioritize: [PhenotypicFeature] }
     annotations:
@@ -516,7 +516,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: Marfanoid body habitus, prioritize: [PhenotypicFeature] }
     annotations:
@@ -529,7 +529,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: reduced subcutaneous tissue, prioritize: [PhenotypicFeature] }
     annotations:
@@ -542,7 +542,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: reduced adipose tissue, prioritize: [PhenotypicFeature] }
     annotations:
@@ -555,7 +555,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: low body mass index, prioritize: [PhenotypicFeature] }
     annotations:
@@ -568,7 +568,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: lumbar lordosis, prioritize: [PhenotypicFeature] }
     annotations:
@@ -580,7 +580,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: kyphosis, prioritize: [PhenotypicFeature] }
     annotations:
@@ -592,7 +592,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: scoliosis, prioritize: [PhenotypicFeature] }
     annotations:
@@ -604,7 +604,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: coxa valga, prioritize: [PhenotypicFeature] }
     annotations:
@@ -616,7 +616,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: radial head dislocation, prioritize: [PhenotypicFeature] }
     annotations:
@@ -628,7 +628,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: genu valgum, prioritize: [PhenotypicFeature] }
     annotations:
@@ -640,7 +640,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hallux valgus, prioritize: [PhenotypicFeature] }
     annotations:
@@ -652,7 +652,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: pes planus, prioritize: [PhenotypicFeature] }
     annotations:
@@ -665,7 +665,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: intermittent limb swelling, prioritize: [PhenotypicFeature] }
     annotations:
@@ -676,7 +676,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: erythema, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -692,7 +692,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: limb warmth, prioritize: [PhenotypicFeature] }
     annotations:
@@ -703,7 +703,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: bone mineral density, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -723,7 +723,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: bone mineral density, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -743,7 +743,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: delayed fracture healing, prioritize: [PhenotypicFeature] }
     annotations:
@@ -757,7 +757,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: conductive hearing loss, prioritize: [PhenotypicFeature] }
     annotations:
@@ -770,7 +770,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: sensorineural hearing loss, prioritize: [PhenotypicFeature] }
     annotations:
@@ -784,7 +784,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: vestibulopathy, prioritize: [PhenotypicFeature] }
     annotations:
@@ -796,7 +796,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: tinnitus, prioritize: [PhenotypicFeature] }
     annotations:
@@ -808,7 +808,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: vertigo, prioritize: [PhenotypicFeature] }
     annotations:
@@ -820,7 +820,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#ced.T.camuratiengelmann_disease_treatmen'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: serous otitis, prioritize: [PhenotypicFeature] }
     annotations:
@@ -831,7 +831,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: vision problems, prioritize: [PhenotypicFeature] }
     annotations:
@@ -842,7 +842,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: blurred vision, prioritize: [PhenotypicFeature] }
     annotations:
@@ -855,7 +855,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: proptosis, prioritize: [PhenotypicFeature] }
     annotations:
@@ -868,7 +868,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: papilledema, prioritize: [PhenotypicFeature] }
     annotations:
@@ -881,7 +881,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: epiphora, prioritize: [PhenotypicFeature] }
     annotations:
@@ -894,7 +894,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: glaucoma, prioritize: [PhenotypicFeature] }
     annotations:
@@ -907,7 +907,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: subluxation of the globe, prioritize: [PhenotypicFeature] }
     annotations:
@@ -920,7 +920,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: retinal detachment, prioritize: [PhenotypicFeature] }
     annotations:
@@ -933,7 +933,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: cranial nerve compression, prioritize: [PhenotypicFeature] }
     annotations:
@@ -945,7 +945,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: neurovascular compromise, prioritize: [PhenotypicFeature] }
     annotations:
@@ -956,7 +956,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: cochlear nerve compression, prioritize: [PhenotypicFeature] }
     annotations:
@@ -967,7 +967,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: cochlear vasculature compression, prioritize: [PhenotypicFeature] }
     annotations:
@@ -978,7 +978,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: facial paralysis, prioritize: [PhenotypicFeature] }
     annotations:
@@ -991,7 +991,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#ced.T.camuratiengelmann_disease_treatmen'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: absence of functioning eighth cranial nerve, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1002,7 +1002,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: increased intracranial pressure, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1014,7 +1014,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: frontal bossing, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1026,7 +1026,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: clonus, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1038,7 +1038,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: sensory loss, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1050,7 +1050,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: slurred speech, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1062,7 +1062,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: dysphagia, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1074,7 +1074,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: cerebellar ataxia, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1086,7 +1086,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: bowel incontinence, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1098,7 +1098,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: bladder incontinence, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1110,7 +1110,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: macrocephaly, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1123,7 +1123,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: enlargement of the mandible, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1137,7 +1137,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hypopituitarism, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1150,7 +1150,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: short stature, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1162,7 +1162,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: delayed pubertal development, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1176,7 +1176,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hypocortisolism, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1188,7 +1188,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hypogonadism, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1200,7 +1200,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hypothyroidism, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1212,7 +1212,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: anemia, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1224,7 +1224,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hepatosplenomegaly, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1236,7 +1236,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: atrophic skin, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1248,7 +1248,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: delayed dental eruption, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1260,7 +1260,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: extensive dental caries, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1272,7 +1272,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hyperhidrosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -1289,7 +1289,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Clinical_Characteristics_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_phenotype
       object: { encoding: hyperhidrosis, prioritize: [PhenotypicFeature] }
       qualifiers:
@@ -1310,7 +1310,7 @@ sections:
     provenance:
       knowledge_level: observation
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: associated_with
       object: { encoding: decreased bone strength, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1324,7 +1324,7 @@ sections:
     provenance:
       knowledge_level: observation
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: associated_with
       object: { encoding: bone defect, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1338,7 +1338,7 @@ sections:
     provenance:
       knowledge_level: observation
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: associated_with
       object: { encoding: meningoencephalocele, prioritize: [PhenotypicFeature] }
     annotations:
@@ -1352,7 +1352,7 @@ sections:
     provenance:
       knowledge_level: observation
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: associated_with
       object: { encoding: osteoblastoma of the distal radius, prioritize: [Disease] }
     annotations:
@@ -1367,7 +1367,7 @@ sections:
     provenance:
       knowledge_level: observation
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: associated_with
       object: { encoding: enchondroma of the fifth finger, prioritize: [Disease] }
     annotations:
@@ -1382,7 +1382,7 @@ sections:
     provenance:
       knowledge_level: observation
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: associated_with
       object: { encoding: ascending aortic dilation, prioritize: [Disease, PhenotypicFeature] }
     annotations:
@@ -1397,7 +1397,7 @@ sections:
     provenance:
       knowledge_level: observation
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: associated_with
       object: { encoding: aortic dissection, prioritize: [Disease, PhenotypicFeature] }
     annotations:
@@ -1447,7 +1447,7 @@ sections:
     statement:
       subject: { encoding: TGFB1, prioritize: [Gene] }
       predicate: gene_associated_with_condition
-      object: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      object: { encoding: camurati-engelmann disease, prioritize: [Disease] }
     annotations:
       - annotation: supporting_text
         encoding: >-
@@ -1672,7 +1672,7 @@ sections:
   - source:
       url: 'https://www.ncbi.nlm.nih.gov/sites/books/NBK1156/#_ced_Genetic_Counseling_'
     statement:
-      subject: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      subject: { encoding: camurati-engelmann disease, prioritize: [Disease] }
       predicate: has_mode_of_inheritance
       object: { encoding: autosomal dominant inheritance, prioritize: [GeneticInheritance] }
     annotations:
@@ -1697,7 +1697,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1719,7 +1719,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1740,7 +1740,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1760,7 +1760,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1780,7 +1780,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1799,7 +1799,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1819,7 +1819,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1839,7 +1839,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1860,7 +1860,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1881,7 +1881,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1897,7 +1897,7 @@ sections:
     statement:
       subject: { encoding: prednisolone, prioritize: [ChemicalEntity] }
       predicate: applied_to_treat
-      object: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      object: { encoding: camurati-engelmann disease, prioritize: [Disease] }
     annotations:
       - annotation: supporting_text
         encoding: >-
@@ -1915,7 +1915,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1938,7 +1938,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1961,7 +1961,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -1984,7 +1984,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2005,7 +2005,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2024,7 +2024,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2043,7 +2043,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2062,7 +2062,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2081,7 +2081,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2099,7 +2099,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2117,7 +2117,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2135,7 +2135,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2154,7 +2154,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2172,7 +2172,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2193,7 +2193,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2214,7 +2214,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2233,7 +2233,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2252,7 +2252,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2272,7 +2272,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2292,7 +2292,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2313,7 +2313,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2334,7 +2334,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2352,7 +2352,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2371,7 +2371,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2390,7 +2390,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2409,7 +2409,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2427,7 +2427,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2445,7 +2445,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2463,7 +2463,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2481,7 +2481,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2496,7 +2496,7 @@ sections:
     statement:
       subject: { encoding: pamidronate, prioritize: [ChemicalEntity] }
       predicate: applied_to_treat
-      object: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      object: { encoding: camurati-engelmann disease, prioritize: [Disease] }
     annotations:
       - annotation: supporting_text
         encoding: >-
@@ -2511,7 +2511,7 @@ sections:
     statement:
       subject: { encoding: clodronate, prioritize: [ChemicalEntity] }
       predicate: applied_to_treat
-      object: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      object: { encoding: camurati-engelmann disease, prioritize: [Disease] }
     annotations:
       - annotation: supporting_text
         encoding: >-
@@ -2532,7 +2532,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2556,7 +2556,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2578,7 +2578,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2601,7 +2601,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2624,7 +2624,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2647,7 +2647,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2666,7 +2666,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2685,7 +2685,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2704,7 +2704,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2724,7 +2724,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2746,7 +2746,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2767,7 +2767,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2788,7 +2788,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2809,7 +2809,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2823,7 +2823,7 @@ sections:
     statement:
       subject: { encoding: excess phosphate, prioritize: [ChemicalEntity, Treatment] }
       predicate: contraindicated_in
-      object: { encoding: camurati-englemann disease, prioritize: [Disease] }
+      object: { encoding: camurati-engelmann disease, prioritize: [Disease] }
     annotations:
       - annotation: supporting_text
         encoding: >-
@@ -2841,7 +2841,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:
@@ -2859,7 +2859,7 @@ sections:
         - {
             qualifier: disease_context_qualifier,
             method: value,
-            encoding: camurati-englemann disease,
+            encoding: camurati-engelmann disease,
             prioritize: [Disease]
           }
     annotations:

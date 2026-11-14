@@ -29,7 +29,7 @@ def merge_nodes(root: Path, connection: duckdb.DuckDBPyConnection, *, group_rows
     """External sort, then reduce one canonical identity at a time."""
     connection.read_parquet(raw_files(root, "nodes")).create_view("raw_nodes")
     reader = connection.execute(
-        "SELECT * FROM raw_nodes ORDER BY id, native_ids_json, attributes_json"
+        "SELECT * FROM raw_nodes ORDER BY id, mapping_status, native_ids_json, attributes_json"
     ).fetch_record_batch(group_rows)
     writer = ParquetShardWriter(root / "nodes", NODE_SCHEMA)
     kgx = NdjsonShardWriter(root / "kgx/nodes")

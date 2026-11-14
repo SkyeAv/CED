@@ -91,11 +91,12 @@ def test_prepare_resolves_family_context_and_groups_all_family_statements(
     assert manifest["unresolved_family_contexts"] == 0
     topology = pq.read_table(dataset / "topology.parquet").to_pylist()
     entities = pq.read_table(dataset / "entities.parquet", columns=["id", "idx"]).to_pylist()
-    family_index = next(row["idx"] for row in entities if row["id"] == "CED:Family_1")
-    assert [row["context_id"] for row in topology] == [family_index, family_index, -1, -1, -1, -1]
-    assert topology[0]["group_id"] == topology[1]["group_id"]
-    assert topology[0]["split"] == topology[1]["split"]
+    assert any(row["id"] == "CED:Family_1" for row in entities)
+    assert [row["context_id"] for row in topology] == [-1, -1, -1, -1, -1, -1]
+    assert topology[0]["group_id"] == topology[1]["group_id"] == topology[4]["group_id"]
+    assert topology[0]["split"] == topology[1]["split"] == topology[4]["split"]
     assert topology[0]["group_id"] != topology[2]["group_id"]
+    assert manifest["clinical_groups"][0]["statements"] == 3
     first_batch = manifest["batches"][0]["graph"]
     assert first_batch["positive_context_id"]["shape"] == first_batch["positive_statement_id"]["shape"]
 

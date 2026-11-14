@@ -14,7 +14,7 @@ template:
     object:
       method: value
       prioritize:
-        - Protein
+        - SequenceVariant
       taxon_from: species_context_qualifier
     qualifiers:
       - qualifier: species_context_qualifier
@@ -24,7 +24,7 @@ template:
           - OrganismTaxon
       - qualifier: disease_context_qualifier
         method: value
-        encoding: camurati-englemann disease
+        encoding: camurati-engelmann disease
         prioritize:
           - Disease
   provenance:

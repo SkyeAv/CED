@@ -303,13 +303,21 @@ class PublicationFeatureStore(ConfigBase):
         return self
 
 
+class ClinicalGroupManifest(ConfigBase):
+    id: str
+    kind: Literal["family", "case_report"]
+    split: Literal["train", "validation", "test", "schema"]
+    statements: int = Field(ge=1)
+
+
 class DatasetManifest(ConfigBase):
-    schema_version: int = 4
+    schema_version: int = 5
     dataset_id: str
     snapshot_id: str
     seed: int
     view: Literal["full", "treatment_free"] = "full"
     unresolved_family_contexts: int = Field(default=0, ge=0)
+    clinical_groups: list[ClinicalGroupManifest] = Field(default_factory=list)
     fit_split: Literal["train", "all"] = "train"
     entities: int = Field(gt=0)
     relations: int = Field(gt=0)

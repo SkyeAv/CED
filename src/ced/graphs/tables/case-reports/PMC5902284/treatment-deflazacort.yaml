@@ -8,43 +8,43 @@ template:
     subject:
       method: value
       prioritize:
-      - Treatment
+        - Treatment
       taxon_from: species_context_qualifier
     predicate: applied_to_treat
     object:
       method: value
-      encoding: camurati-englemann disease
+      encoding: camurati-engelmann disease
       prioritize:
-      - Disease
+        - Disease
       taxon_from: species_context_qualifier
     qualifiers:
-    - qualifier: species_context_qualifier
-      method: value
-      encoding: homo sapiens
-      prioritize:
-      - OrganismTaxon
-    - qualifier: population_context_qualifier
-      method: value
-      prioritize:
-      - PopulationOfIndividualOrganisms
-      taxon_from: species_context_qualifier
+      - qualifier: species_context_qualifier
+        method: value
+        encoding: homo sapiens
+        prioritize:
+          - OrganismTaxon
+      - qualifier: population_context_qualifier
+        method: value
+        prioritize:
+          - PopulationOfIndividualOrganisms
+        taxon_from: species_context_qualifier
   provenance:
     repo: PMC
     publication: PMC5902284
   annotations:
-  - annotation: study_size
-    method: value
-  - annotation: number_of_cases
-    method: value
+    - annotation: study_size
+      method: value
+    - annotation: number_of_cases
+      method: value
 sections:
-- statement:
-    subject:
-      encoding: deflazacort
-    qualifiers:
-    - qualifier: population_context_qualifier
-      encoding: Case_Report_PMC5902284
-  annotations:
-  - annotation: study_size
-    encoding: 4
-  - annotation: number_of_cases
-    encoding: 4
+  - statement:
+      subject:
+        encoding: deflazacort
+      qualifiers:
+        - qualifier: population_context_qualifier
+          encoding: Case_Report_PMC5902284
+    annotations:
+      - annotation: study_size
+        encoding: 4
+      - annotation: number_of_cases
+        encoding: 4

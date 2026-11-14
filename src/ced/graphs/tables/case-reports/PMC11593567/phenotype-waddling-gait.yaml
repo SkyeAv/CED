@@ -8,47 +8,47 @@ template:
     subject:
       method: value
       prioritize:
-      - PopulationOfIndividualOrganisms
+        - PopulationOfIndividualOrganisms
       taxon_from: species_context_qualifier
     predicate: has_phenotype
     object:
       method: value
       encoding: waddling gait
       prioritize:
-      - PhenotypicFeature
+        - PhenotypicFeature
       taxon_from: species_context_qualifier
     qualifiers:
-    - qualifier: species_context_qualifier
-      method: value
-      encoding: homo sapiens
-      prioritize:
-      - OrganismTaxon
-    - qualifier: disease_context_qualifier
-      method: value
-      encoding: camurati-englemann disease
-      prioritize:
-      - Disease
+      - qualifier: species_context_qualifier
+        method: value
+        encoding: homo sapiens
+        prioritize:
+          - OrganismTaxon
+      - qualifier: disease_context_qualifier
+        method: value
+        encoding: camurati-engelmann disease
+        prioritize:
+          - Disease
   provenance:
     repo: PMC
     publication: PMC11593567
   annotations:
-  - annotation: study_size
-    method: value
-  - annotation: effect_size
-    method: value
-  - annotation: effect_type
-    method: value
-    encoding: odds_ratio
-  - annotation: supporting_text
-    method: value
+    - annotation: study_size
+      method: value
+    - annotation: effect_size
+      method: value
+    - annotation: effect_type
+      method: value
+      encoding: odds_ratio
+    - annotation: supporting_text
+      method: value
 sections:
-- statement:
-    subject:
-      encoding: Case_Report_PMC11593567
-  annotations:
-  - annotation: study_size
-    encoding: 3
-  - annotation: effect_size
-    encoding: 0.667
-  - annotation: supporting_text
-    encoding: abnormal gait (bending the trunk and swaying)
+  - statement:
+      subject:
+        encoding: Case_Report_PMC11593567
+    annotations:
+      - annotation: study_size
+        encoding: 3
+      - annotation: effect_size
+        encoding: 0.667
+      - annotation: supporting_text
+        encoding: abnormal gait (bending the trunk and swaying)

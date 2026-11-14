@@ -22,7 +22,7 @@ from ced.config.sources import SourceConfig
 from ced.preflight import require_cpu_worker, require_fullmap
 
 TABLASSERT_VERSION = "22.3.0"
-ADAPTER_VERSION = "1"
+ADAPTER_VERSION = "2"
 _RESERVED = ("ced_original_predicate", "ced_predicate", "ced_source_config", "ced_section_index")
 _PATCH_LOCK = threading.RLock()
 
@@ -32,6 +32,8 @@ class CedIdentityFactory:
         self.namespace = str(options.get("unresolved_namespace", "CED"))
         self.family_pattern = re.compile(str(options.get("family_pattern", r"^Family ([0-9]+)$")))
         self.family_template = str(options.get("family_template", "CED:Family_{1}"))
+        self.case_report_pattern = re.compile(str(options.get("case_report_pattern", r"^Case_Report_(PMC[0-9]+)$")))
+        self.case_report_template = str(options.get("case_report_template", "CED:Case_Report_{1}"))
         self.uuid_namespace = uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/SkyeAv/CED/local-id")
         self.identities: dict[str, tuple[str, str]] = {}
         self.cache: dict[tuple[str, str], str] = {}
@@ -45,8 +47,11 @@ class CedIdentityFactory:
         if key in self.cache:
             return self.cache[key]
         family = self.family_pattern.fullmatch(normalized)
+        case_report = self.case_report_pattern.fullmatch(normalized)
         if family:
             identifier = self.family_template.format(normalized, *family.groups())
+        elif case_report:
+            identifier = self.case_report_template.format(normalized, *case_report.groups())
         else:
             identifier = f"{self.namespace}:{uuid.uuid5(self.uuid_namespace, chr(31).join(key))}"
         semantic_key = (normalized.casefold(), category)
@@ -108,6 +113,7 @@ class TablassertAdapter:
         raw["tables"] = sorted(dict.fromkeys(tables))
         if self.fullmap_override:
             raw["fullmap"] = str(self.fullmap_override)
+        raw["fullmap"] = str(Path(raw["fullmap"]).expanduser().resolve())
         output = self.runtime.artifact_path("kg", self.source.name)
         raw["rig"]["artifact_base_path"] = str(output)
         raw["rig"]["artifact_base_url"] = output.as_uri()

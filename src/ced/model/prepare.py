@@ -11,10 +11,16 @@ import pyarrow.parquet as pq
 from ced.acquisition.base import atomic_write_json, sha256_file
 from ced.config.models import RuntimeConfig
 from ced.kg.audit import validate_checksums
-from ced.model.contexts import TREATMENT_FREE_CATEGORIES, TREATMENT_FREE_PREDICATES, family_context_sql
+from ced.model.contexts import (
+    CLINICAL_ID_SQL_PATTERN,
+    TREATMENT_FREE_CATEGORIES,
+    TREATMENT_FREE_PREDICATES,
+    clinical_context_conflict_sql,
+    clinical_context_sql,
+)
 from ced.model.feature_store import prepare_features
 from ced.model.pruning import prune_isolated_trees
-from ced.model.schemas import DatasetManifest, TensorRef, VocabularyArtifact
+from ced.model.schemas import ClinicalGroupManifest, DatasetManifest, TensorRef, VocabularyArtifact
 from ced.model.shards import _edge_type_ids, write_batch_shards
 from ced.model.split import split_bounds
 from ced.model.tensors import write_tensor
@@ -38,7 +44,7 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str, *, treatment_free: bo
     view = "treatment_free" if treatment_free else "full"
     dataset_id = hashlib.sha256(
         f"{snapshot}\0{runtime.split.model_dump_json()}\0{runtime.preprocessing.model_dump_json()}"
-        f"\0{view}\0topology-v5".encode()
+        f"\0{view}\0topology-v7".encode()
     ).hexdigest()
     target = runtime.artifact_path("datasets", dataset_id)
     if target.exists():
@@ -84,12 +90,31 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str, *, treatment_free: bo
             SELECT n.id, CAST(row_number() OVER (ORDER BY n.id) - 1 AS BIGINT) AS idx, n.categories, n.mapping_status
             FROM nodes n LEFT JOIN pruned_nodes p ON n.id = p.id WHERE p.id IS NULL"""
         )
+        connection.execute(f"""CREATE TABLE population_contexts AS
+            SELECT id, min(context) AS qualifier_context, count(DISTINCT context) > 1 AS qualifier_conflict
+            FROM (
+                SELECT s.id, json_extract_string(v.value, '$') AS context
+                FROM statements s, json_each(s.qualifiers_json) q, json_each(q.value) v
+                WHERE (q.key = 'population_context_qualifier' OR ends_with(q.key, ':population_context_qualifier'))
+                  AND regexp_matches(json_extract_string(v.value, '$'), '{CLINICAL_ID_SQL_PATTERN}')
+            ) GROUP BY id""")
         connection.execute(
             f"""CREATE VIEW retained_statements AS
-            SELECT s.*, {family_context_sql("s.qualifiers_json")} AS family_context FROM statements s
+            SELECT s.*, p.qualifier_context,
+                {clinical_context_sql("p.qualifier_context", "s.subject", "s.object")} AS family_context,
+                coalesce(p.qualifier_conflict, false) OR
+                {clinical_context_conflict_sql("p.qualifier_context", "s.subject", "s.object")}
+                    AS clinical_context_conflict
+            FROM statements s LEFT JOIN population_contexts p ON s.id = p.id
             LEFT JOIN pruned_nodes h ON s.subject = h.id LEFT JOIN pruned_nodes t ON s.object = t.id
             WHERE h.id IS NULL AND t.id IS NULL"""
         )
+        conflict_row = connection.execute(
+            "SELECT count(*) FROM retained_statements WHERE clinical_context_conflict"
+        ).fetchone()
+        assert conflict_row is not None
+        if conflict_row[0]:
+            raise ValueError(f"conflicting clinical contexts on {conflict_row[0]} statements")
         connection.execute(
             "CREATE TABLE relations AS SELECT predicate AS id, row_number() OVER (ORDER BY predicate)-1 AS idx FROM (SELECT DISTINCT predicate FROM retained_statements)"
         )
@@ -114,7 +139,7 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str, *, treatment_free: bo
         connection.execute(
             """COPY (
                 SELECT row_number() OVER (ORDER BY g.id) - 1 AS index, g.id AS statement_id, g.group_id,
-                    CAST(CASE WHEN g.role = 'schema' THEN 3
+                    CAST(CASE WHEN g.role = 'schema' AND g.family_context IS NULL THEN 3
                         WHEN ('0x' || substr(sha256(? || chr(0) || g.group_id), 1, 16))::UBIGINT
                              < ('0x' || ?)::UBIGINT THEN 0
                         WHEN ('0x' || substr(sha256(? || chr(0) || g.group_id), 1, 16))::UBIGINT
@@ -124,12 +149,13 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str, *, treatment_free: bo
                     CAST(g.head AS BIGINT) AS head, CAST(g.relation AS BIGINT) AS relation_id,
                     CAST(g.tail AS BIGINT) AS tail
                 FROM (
-                    SELECT s.id, s.relation_role AS role, h.idx AS head, r.idx AS relation, t.idx AS tail,
-                        coalesce(f.idx, -1) AS context_id,
+                    SELECT s.id, s.relation_role AS role, s.family_context,
+                        h.idx AS head, r.idx AS relation, t.idx AS tail, coalesce(f.idx, -1) AS context_id,
                         CASE WHEN s.family_context IS NOT NULL THEN sha256('family' || chr(0) || s.family_context)
                              ELSE sha256(s.subject || chr(0) || s.predicate || chr(0) || s.object) END AS group_id
                     FROM retained_statements s JOIN entities h ON s.subject = h.id JOIN entities t ON s.object = t.id
-                    JOIN relations r ON s.predicate = r.id LEFT JOIN entities f ON s.family_context = f.id) g
+                    JOIN relations r ON s.predicate = r.id
+                    LEFT JOIN entities f ON s.qualifier_context = f.id AND f.id <> s.subject AND f.id <> s.object) g
                 ORDER BY g.id)
                TO '{topology}' (FORMAT PARQUET, COMPRESSION ZSTD)""".format(topology=root / "topology.parquet"),
             [seed, train_bound, seed, valid_bound],
@@ -183,12 +209,30 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str, *, treatment_free: bo
             "AND family_context NOT IN (SELECT id FROM entities)"
         ).fetchone()
         assert unresolved_contexts is not None
+        clinical_rows = connection.execute(f"""
+            SELECT s.family_context, t.split, count(*) AS statements
+            FROM retained_statements s
+            JOIN read_parquet('{root / "topology.parquet"}') t ON s.id = t.statement_id
+            WHERE s.family_context IS NOT NULL
+            GROUP BY s.family_context, t.split
+            ORDER BY s.family_context
+            """).fetchall()
+        clinical_groups = [
+            ClinicalGroupManifest(
+                id=context,
+                kind="family" if context.startswith("CED:Family_") else "case_report",
+                split=("train", "validation", "test", "schema")[split],
+                statements=count,
+            )
+            for context, split, count in clinical_rows
+        ]
         result = DatasetManifest(
             dataset_id=dataset_id,
             snapshot_id=snapshot,
             seed=runtime.split.seed,
             view=view,
             unresolved_family_contexts=unresolved_contexts[0],
+            clinical_groups=clinical_groups,
             pruning=pruning,
             entities=entity_count,
             relations=relation_count[0],

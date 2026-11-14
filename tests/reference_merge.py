@@ -1,8 +1,9 @@
 """Frozen pre-US-008 merge implementation used for byte-equivalence tests.
 
 Only the two public entry points are renamed. The external-sort grouping,
-canonical JSON handling, mapping-status behavior, and KGX emission remain the
-reference contract; production optimizations must not alter them.
+canonical JSON handling and KGX emission remain the reference contract. The
+one deliberate update is deterministic mapping-status ordering for tied native
+IDs; production optimizations must not alter the resulting rows.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ def merge_nodes_reference(root: Path, connection: duckdb.DuckDBPyConnection, *, 
     """External sort, then reduce one canonical identity at a time."""
     connection.read_parquet(str(root / "raw/nodes/*.parquet")).create_view("raw_nodes")
     reader = connection.execute(
-        "SELECT * FROM raw_nodes ORDER BY id, native_ids_json, attributes_json"
+        "SELECT * FROM raw_nodes ORDER BY id, mapping_status, native_ids_json, attributes_json"
     ).fetch_record_batch(group_rows)
     writer = ParquetShardWriter(root / "nodes", NODE_SCHEMA)
     kgx = NdjsonShardWriter(root / "kgx/nodes")

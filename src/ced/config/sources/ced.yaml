@@ -23,4 +23,6 @@ mapping:
     unresolved_namespace: CED
     family_pattern: '^Family ([0-9]+)$'
     family_template: 'CED:Family_{1}'
+    case_report_pattern: '^Case_Report_(PMC[0-9]+)$'
+    case_report_template: 'CED:Case_Report_{1}'
     unresolved_status: unresolved_local

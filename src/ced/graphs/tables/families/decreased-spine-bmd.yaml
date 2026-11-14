@@ -25,7 +25,7 @@ template:
           - OrganismTaxon
       - qualifier: disease_context_qualifier
         method: value
-        encoding: camurati-englemann disease
+        encoding: camurati-engelmann disease
         prioritize:
           - Disease
       - qualifier: object_direction_qualifier

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import duckdb
 import numpy as np
 import pyarrow.parquet as pq
 from perf_support import synthetic_graph
@@ -18,7 +19,7 @@ from reference_merge import merge_graph_reference
 from reference_shards import write_batch_shards_reference
 
 from ced.config.models import BatchSettings, RuntimeConfig, SplitSettings
-from ced.kg.merge import merge_graph
+from ced.kg.merge import merge_graph, merge_nodes
 from ced.kg.records import CanonicalBatch, NodeRecord
 from ced.kg.writer import CanonicalBatchWriter
 from ced.model.shards import _edge_type_ids, write_batch_shards
@@ -112,6 +113,43 @@ def test_merge_rows_and_kgx_are_identical_to_reference(tmp_path: Path) -> None:
     reference_kgx = (reference_root / "kgx/nodes/part-00000.ndjson").read_bytes()
     produced_kgx = (produced_root / "kgx/nodes/part-00000.ndjson").read_bytes()
     assert produced_kgx == reference_kgx
+
+
+def test_merge_mapping_status_is_deterministic_for_tied_native_ids(tmp_path: Path) -> None:
+    """Tied native IDs choose the same status under reversed raw row order.
+
+    Why: the clinical rebuild changed CHEBI:17334 between fullmap and
+    source_native even though edges and identity rows were unchanged. Canonical
+    status is a model input and must not depend on raw partition scheduling.
+    """
+    outputs = []
+    for name, statuses in (("forward", ["source_native", "fullmap"]), ("reverse", ["fullmap", "source_native"])):
+        root = tmp_path / name
+        writer = CanonicalBatchWriter(root / "raw", shard_rows=1)
+        for status in statuses:
+            writer.write(
+                CanonicalBatch(
+                    nodes=[
+                        NodeRecord(
+                            id="X:1",
+                            names=["One"],
+                            categories=["biolink:NamedThing"],
+                            mapping_status=status,
+                            native_ids={"source": "X:1"},
+                        )
+                    ]
+                )
+            )
+        writer.close()
+        connection = duckdb.connect()
+        try:
+            merge_nodes(root, connection)
+        finally:
+            connection.close()
+        row = pq.read_table(root / "nodes").to_pylist()[0]
+        outputs.append((row["mapping_status"], (root / "kgx/nodes/part-00000.ndjson").read_bytes()))
+    assert outputs[0] == outputs[1]
+    assert outputs[0][0] == "fullmap"
 
 
 def _runtime(root: Path) -> RuntimeConfig:

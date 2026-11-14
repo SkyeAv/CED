@@ -49,7 +49,7 @@ sections:
       subject:
         encoding: Family 3
       object:
-        encoding: UK
+        encoding: United Kingdom
     annotations:
       - annotation: study_size
         encoding: 3
@@ -97,7 +97,7 @@ sections:
       subject:
         encoding: Family 9
       object:
-        encoding: UK
+        encoding: United Kingdom
     annotations:
       - annotation: study_size
         encoding: 2

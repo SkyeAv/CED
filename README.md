@@ -40,6 +40,9 @@ Important environment variables:
 | `MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` | Modal credentials, only in the untracked wenceslaus `.envrc` or environment |
 | `HF_TOKEN` | Hugging Face write token for `SkyeAv/ced`, only in the untracked wenceslaus `.envrc` or environment |
 
+The current production protocol, clinical holdouts, scientific limitations, and
+upload prohibition are recorded in [PRODUCTION.md](PRODUCTION.md).
+
 ## Commands
 
 ```sh

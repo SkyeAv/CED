@@ -175,7 +175,7 @@ def build_graph(
                 artifacts={str(item.path): item.sha256 for group in located.files.values() for item in group},
             )
         )
-    parameters = {"sources": [source.model_dump(mode="json") for source in selected], "adapter_version": "3"}
+    parameters = {"sources": [source.model_dump(mode="json") for source in selected], "adapter_version": "4"}
     identity = canonical_json(
         {"lineages": [item.model_dump(mode="json") for item in lineages], "parameters": parameters}
     )

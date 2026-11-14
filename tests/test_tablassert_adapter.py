@@ -25,6 +25,22 @@ def test_local_identity_is_stable_and_scoped() -> None:
     assert first != factory.make("unmapped variant", "Protein")
 
 
+def test_fullmap_symlink_resolves_to_its_shard_directory(tmp_path: Path) -> None:
+    """Resolve the primary path so Rust finds sibling fullmap shards.
+
+    Why: the production fullmap is sharded; looking up through its Desktop symlink
+    otherwise searches the symlink's directory and fails with os error 2.
+    """
+    target = tmp_path / "store" / "fullmap"
+    target.parent.mkdir()
+    target.write_bytes(b"primary")
+    link = tmp_path / "fullmap-link"
+    link.symlink_to(target)
+    selected = adapter(tmp_path)
+    selected.fullmap_override = link
+    assert selected.graph().fullmap == target.resolve()
+
+
 def test_all_family_and_book_sections_validate(tmp_path: Path) -> None:
     _, sections = adapter(tmp_path).sections()
     assert len(sections) == 1457  # 612 family/book + 845 case-report sections
