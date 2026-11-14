@@ -231,7 +231,11 @@ def encode_publications(dataset: str, download: bool = False, yes: bool = False)
 
 @app.command
 def encode_attributes(
-    dataset: str, provider: str | None = None, model: str | None = None, dimension: int | None = None
+    dataset: str,
+    provider: str | None = None,
+    model: str | None = None,
+    dimension: int | None = None,
+    yes: bool = False,
 ) -> None:
     """Encode statement attributes (category texts and numerics) as per-edge model inputs."""
     arguments = [
@@ -240,6 +244,7 @@ def encode_attributes(
         *(["--provider", provider] if provider else []),
         *(["--model", model] if model else []),
         *(["--dimension", str(dimension)] if dimension else []),
+        *(["--yes"] if yes else []),
     ]
 
     def action() -> None:
@@ -253,7 +258,9 @@ def encode_attributes(
         }
         if updates:
             runtime.text_encoding = TextEncodingSettings.model_validate(runtime.text_encoding.model_dump() | updates)
-        import_module("ced.model.statement_encoding").encode_statement_attributes(runtime, dataset)
+        import_module("ced.model.statement_encoding").encode_statement_attributes(
+            runtime, dataset, assume_yes=yes
+        )
 
     _remote_or_run(arguments, action)
 

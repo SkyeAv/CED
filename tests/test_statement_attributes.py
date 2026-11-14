@@ -20,8 +20,9 @@ import pytest
 import torch
 
 from ced.acquisition.base import sha256_file
-from ced.config.models import RuntimeConfig
+from ced.config.models import RuntimeConfig, TextEncodingSettings
 from ced.kg.writer import ATTRIBUTE_SCHEMA, NODE_SCHEMA, STATEMENT_SCHEMA
+from ced.model.encoding import RandomTextEncoder, encode_batches, encoding_dimension
 from ced.model.prepare import prepare_dataset, save_tensor
 from ced.model.schemas import StatementAttributeStore, TrainingExample
 from ced.model.split import group_split, statement_group
@@ -154,6 +155,58 @@ def test_encode_statement_attributes_builds_csr_stores(
     assert again.model_dump(mode="json") == store.model_dump(mode="json")
     assert {name: sha256_file(dataset / name) for name in artifacts} == before
 
+
+def test_encode_statement_attributes_routes_ensemble_through_modal(
+    attribute_dataset: tuple[Path, RuntimeConfig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The production encoder has no local implementation; attributes must use the paid path.
+
+    Why: `create_text_encoder` refuses `modal_ensemble`, so dense statement
+    attributes were unreachable for the production encoder -- a run either crashed
+    at the encoder factory or silently degraded to a weaker provider.
+    """
+    dataset, runtime = attribute_dataset
+    runtime = runtime.model_copy(update={"text_encoding": TextEncodingSettings(provider="modal_ensemble")})
+    monkeypatch.setattr("ced.model.statement_encoding.require_cpu_worker", lambda config: None)
+
+    def no_local_encoder(settings: TextEncodingSettings):
+        raise AssertionError("modal_ensemble must not construct a local encoder")
+
+    monkeypatch.setattr("ced.model.statement_encoding.create_text_encoder", no_local_encoder)
+    approvals: list[bool] = []
+
+    def fake_remote(config: RuntimeConfig, missing: Path, cache, *, assume_yes: bool = False) -> None:
+        approvals.append(assume_yes)
+        cache.append_stream(encode_batches(missing, RandomTextEncoder(encoding_dimension(config.text_encoding)), 8))
+
+    monkeypatch.setattr("ced.modal_app.encode_text_remote", fake_remote)
+    dimension = encoding_dimension(runtime.text_encoding)
+    store = encode_statement_attributes(runtime, dataset.name, assume_yes=True)
+    assert approvals == [True]
+    assert store.provider == "modal_ensemble"
+    assert store.dimension == dimension == 2560
+    assert store.categorical_count == 2
+    vectors = store.categorical_vectors.load(dataset)
+    assert vectors.shape == (2, dimension)
+    assert np.isfinite(vectors).all()
+
+    # A complete cache must not start another paid job.
+    def unexpected_call(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a complete attribute cache must not start Modal encoding")
+
+    monkeypatch.setattr("ced.modal_app.encode_text_remote", unexpected_call)
+    again = encode_statement_attributes(runtime, dataset.name, assume_yes=True)
+    assert again.model_dump(mode="json") == store.model_dump(mode="json")
+
+def test_encode_statement_attributes_rejects_disabled_provider(
+    attribute_dataset: tuple[Path, RuntimeConfig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`none` means no embeddings exist at all; fail before touching the snapshot."""
+    dataset, runtime = attribute_dataset
+    runtime = runtime.model_copy(update={"text_encoding": TextEncodingSettings(provider="none")})
+    monkeypatch.setattr("ced.model.statement_encoding.require_cpu_worker", lambda config: None)
+    with pytest.raises(ValueError, match="text encoding is disabled"):
+        encode_statement_attributes(runtime, dataset.name)
 
 def hand_store(root: Path) -> StatementAttributeStore:
     """A small store with known vectors for exact gather math assertions."""

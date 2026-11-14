@@ -11,11 +11,20 @@ import pyarrow.parquet as pq
 from ced.acquisition.base import atomic_write_json, sha256_file
 from ced.config.models import RuntimeConfig
 from ced.kg.audit import validate_checksums
-from ced.model.encoding import TextEmbeddingCache, create_text_encoder, encode_batches, encoder_key, text_key
+from ced.model.encoding import (
+    TextEmbeddingCache,
+    create_text_encoder,
+    encode_batches,
+    encoder_key,
+    encoding_dimension,
+    encoding_model,
+    settings_batch_size,
+    text_key,
+)
 from ced.model.feature_store import convert_parquet_tensor, write_indptr
 from ced.model.schemas import DatasetManifest, StatementAttributeStore, TensorRef
 from ced.model.tensors import read_tensor, write_tensor
-from ced.preflight import require_cpu_worker
+from ced.preflight import require_cpu_worker, require_disk
 
 _ARTIFACTS = (
     "statement-attribute-category-vectors.safetensors",
@@ -66,7 +75,9 @@ def _vocabulary_vectors(cache: TextEmbeddingCache, pairs: list[tuple[int, str]],
     return vectors
 
 
-def encode_statement_attributes(runtime: RuntimeConfig, dataset: str) -> StatementAttributeStore:
+def encode_statement_attributes(
+    runtime: RuntimeConfig, dataset: str, *, assume_yes: bool = False
+) -> StatementAttributeStore:
     """Encode statement categorical and numeric attributes on wenceslaus.
 
     Categorical values become a statement-level CSR over embedded ``path: value``
@@ -74,6 +85,10 @@ def encode_statement_attributes(runtime: RuntimeConfig, dataset: str) -> Stateme
     z-scored sparse entries with dense local field columns over the sorted fitted
     statement numeric fields. Re-running reuses the shared text embedding cache
     and republishes identical artifacts for identical inputs.
+
+    The ensemble provider has no local implementation, so its uncached texts go
+    through the same paid Modal path as node/statement encoding; refusing it here
+    would make dense attributes unreachable for the production encoder.
     """
     require_cpu_worker(runtime)
     root = runtime.artifact_path("datasets", dataset)
@@ -81,7 +96,10 @@ def encode_statement_attributes(runtime: RuntimeConfig, dataset: str) -> Stateme
     validate_checksums(root, manifest["checksums"])
     statement_count = int(manifest["statements"])
     settings = runtime.text_encoding
-    encoder = create_text_encoder(settings)
+    if settings.provider == "none":
+        raise ValueError("text encoding is disabled; choose random, sentence_transformers, or modal_ensemble")
+    dimension = encoding_dimension(settings)
+    encoder = None if settings.provider == "modal_ensemble" else create_text_encoder(settings)
     cache = TextEmbeddingCache(runtime.artifact_path(str(settings.cache_subdirectory)), settings)
     work = root / "statement-attributes.partial"
     shutil.rmtree(work, ignore_errors=True)
@@ -153,7 +171,16 @@ def encode_statement_attributes(runtime: RuntimeConfig, dataset: str) -> Stateme
                           ORDER BY text_sha256)
                 TO '{missing}' (FORMAT PARQUET, COMPRESSION ZSTD)"""
             )
-            cache.append_stream(encode_batches(missing, encoder, settings.batch_size))
+            missing_rows = pq.ParquetFile(missing).metadata.num_rows
+            if missing_rows:
+                require_disk(runtime.artifact_path(), missing_rows * dimension * 8, runtime.disk_reserve_gb)
+                if settings.provider == "modal_ensemble":
+                    from ced.modal_app import encode_text_remote
+
+                    encode_text_remote(runtime, missing, cache, assume_yes=assume_yes)
+                else:
+                    assert encoder is not None
+                    cache.append_stream(encode_batches(missing, encoder, settings_batch_size(settings)))
             table = pq.read_table(records)
             pairs = [
                 (int(categorical_id), text)
@@ -162,18 +189,18 @@ def encode_statement_attributes(runtime: RuntimeConfig, dataset: str) -> Stateme
                 )
             ]
             embedded = work / "statement-attribute-category-vectors.safetensors"
-            write_tensor(embedded, _vocabulary_vectors(cache, pairs, encoder.dimension))
+            write_tensor(embedded, _vocabulary_vectors(cache, pairs, dimension))
             vectors = TensorRef(
                 path=embedded.name,
                 dtype="float32",
-                shape=[categories, encoder.dimension],
+                shape=[categories, dimension],
                 sha256=sha256_file(embedded),
             )
         else:
             embedded = work / "statement-attribute-category-vectors.safetensors"
-            write_tensor(embedded, np.empty((0, encoder.dimension), dtype=np.float32))
+            write_tensor(embedded, np.empty((0, dimension), dtype=np.float32))
             vectors = TensorRef(
-                path=embedded.name, dtype="float32", shape=[0, encoder.dimension], sha256=sha256_file(embedded)
+                path=embedded.name, dtype="float32", shape=[0, dimension], sha256=sha256_file(embedded)
             )
 
         category_id = convert_parquet_tensor(
@@ -192,9 +219,9 @@ def encode_statement_attributes(runtime: RuntimeConfig, dataset: str) -> Stateme
             raise ValueError("statement numeric tensors are misaligned with their rows")
         store = StatementAttributeStore(
             provider=settings.provider,
-            model=settings.model,
+            model=encoding_model(settings),
             encoder_key=encoder_key(settings),
-            dimension=encoder.dimension,
+            dimension=dimension,
             statement_count=statement_count,
             categorical_count=categories,
             numeric_fields=numeric_fields,

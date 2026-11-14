@@ -63,6 +63,16 @@ def test_sync_refuses_to_run_as_remote_worker(monkeypatch: pytest.MonkeyPatch) -
         cli.sync(install=True)
 
 
+def test_encode_attributes_forwards_paid_approval(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Attribute encoding can start a paid Modal job, so `--yes` must reach the worker argv."""
+    recorded: list[list[str]] = []
+    monkeypatch.setattr("ced.remote.RemoteExecutor.run", lambda self, arguments: recorded.append(list(arguments)))
+    monkeypatch.setattr(cli, "is_remote_worker", lambda: False)
+
+    cli.encode_attributes("dataset-1", yes=True)
+
+    assert recorded == [["encode-attributes", "dataset-1", "--yes"]]
+
 def test_cli_subcommands_delegate_exact_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
     """The CLI is a thin argument packer; pinning each argv keeps local and remote
     invocations from drifting apart when a flag is renamed."""
