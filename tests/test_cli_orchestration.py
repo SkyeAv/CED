@@ -63,6 +63,27 @@ def test_sync_refuses_to_run_as_remote_worker(monkeypatch: pytest.MonkeyPatch) -
         cli.sync(install=True)
 
 
+def test_delegated_analyze_argv_round_trips_through_the_parser(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The argv local orchestration delegates must be parseable by the same CLI.
+
+    Why: cyclopts derives `--treatment-free-runs` from the parameter name while
+    orchestration and the docs emit the singular `--treatment-free-run`, so the worker
+    rejected the delegated command line. Reparsing the emitted argv pins that contract,
+    and `analyze validate` must not be swallowed as a positional run id.
+    """
+    recorded: list[list[str]] = []
+    monkeypatch.setattr("ced.remote.RemoteExecutor.run", lambda self, arguments: recorded.append(list(arguments)))
+    monkeypatch.setattr(cli, "is_remote_worker", lambda: False)
+
+    cli.analyze(["run-8", "run-9"], treatment_free_runs=["free-8"], analysis_id="ab-test", yes=True)
+    # `result_action="return_value"` keeps cyclopts from turning a None return into SystemExit.
+    cli.app(recorded[0], exit_on_error=False, result_action="return_value")
+    cli.app(["analyze", "validate", "ab-test"], exit_on_error=False, result_action="return_value")
+
+    delegated = ["analyze", "run-8", "run-9", "--treatment-free-run", "free-8", "--analysis-id", "ab-test", "--yes"]
+    assert recorded == [delegated, delegated, ["analyze", "validate", "ab-test"]]
+
+
 def test_spend_summary_delegates_to_the_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     """The ledger lives in the remote artifact root, so the summary must be read there."""
     recorded: list[list[str]] = []

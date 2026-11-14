@@ -4,17 +4,20 @@ import logging
 from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import cyclopts
+from cyclopts import Parameter
 
 from ced.config import is_remote_worker, load_runtime
 
 app = cyclopts.App(name="ced", help="Build biomedical KGs and train relational graph autoencoders on wenceslaus/Modal.")
 sources_app = cyclopts.App(name="sources", help="Inspect declarative dataset sources.")
 config_app = cyclopts.App(name="config", help="Validate runtime and source configuration.")
+analyze_app = cyclopts.App(name="analyze", help="Build and audit deliverable A/B analysis artifacts.")
 app.command(sources_app, name="sources")
 app.command(config_app, name="config")
+app.command(analyze_app, name="analyze")
 
 
 def _remote_or_run(arguments: list[str], action: Callable[[], Any]) -> Any:
@@ -305,14 +308,19 @@ def publish(snapshot: str | None = None, dataset: str | None = None, analysis: s
     _remote_or_run(arguments, action)
 
 
-@app.command
+@analyze_app.default
 def analyze(
     runs: list[str],
-    treatment_free_runs: list[str] | None = None,
+    treatment_free_runs: Annotated[list[str] | None, Parameter(alias="--treatment-free-run")] = None,
     analysis_id: str | None = None,
     yes: bool = False,
 ) -> None:
-    """Build reusable deliverable A/B artifacts with Modal inference and local stats."""
+    """Build reusable deliverable A/B artifacts with Modal inference and local stats.
+
+    The singular `--treatment-free-run` alias is what local orchestration delegates and
+    what the documentation shows; without it cyclopts only accepts the plural name and
+    the remote worker rejects the delegated command line.
+    """
     treatment_free_runs = treatment_free_runs or []
     arguments = [
         "analyze",
@@ -334,6 +342,32 @@ def analyze(
         print(f"Local inference stats: {root / 'evaluation/inference-stats.parquet'}")
 
     _remote_or_run(arguments, action)
+
+
+@analyze_app.command(name="validate")
+def analyze_validate(analysis_id: str) -> None:
+    """Audit a completed analysis tree: table schemas, artifact checksums, manifest shape."""
+
+    def action() -> None:
+        import json
+
+        from ced.analysis.io import validate_analysis
+
+        runtime = load_runtime()
+        root = runtime.artifact_path("reports", analysis_id)
+        manifest = validate_analysis(root)
+        summary = {
+            "status": "passed",
+            "analysis_id": manifest.analysis_id,
+            "created_utc": manifest.created_utc,
+            "scope": manifest.scope,
+            "runs": manifest.runs,
+            "artifact_count": len(manifest.artifacts),
+            "root": str(root),
+        }
+        print(json.dumps(summary, indent=2, sort_keys=True))
+
+    _remote_or_run(["analyze", "validate", analysis_id], action)
 
 
 @app.command
