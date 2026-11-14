@@ -127,6 +127,26 @@ unresolved family contexts, `fit_split=train`, and 995,316 / 388,104 checksum
 entries. Fitted feature fields differ sharply by view: 269,544 full against 869
 treatment-free. 96 GiB remained free on `/local_raid1` after both completed.
 
+Two read-only audits back the pair (`.ced/production/audit-pair.py` and
+`.ced/production/audit-ablation.py`, reports beside them as JSON):
+
+- Splits. Full: 4,113,432 train, 514,090 validation, 514,732 test, 1,102,506
+  schema-only. Treatment-free: 1,604,892 train, 200,148 validation, 199,924 test,
+  662,340 schema-only. Both views carry the same 58 clinical groups with
+  identical splits (19 train, 4 validation, 1 test family; 26 train, 5 validation,
+  3 test case reports), so validation and test cohorts are nonempty for both kinds
+  in both views and no group changes split between views.
+- Ablation. The treatment-free view drops 12 of 36 relations and every one of the
+  977,999 entities carrying an excluded category, leaving zero excluded relations
+  and zero excluded-category entities. Three dropped relations are excluded
+  predicates (`biolink:applied_to_treat` 110,824 statements, `biolink:treats`
+  79,822, `biolink:contraindicated_in` 30,619). The other nine (`has_side_effect`
+  139,874 statements, `has_metabolite` 2,127, `has_substrate` 2,096,
+  `in_preclinical_trials_for` 60, `treats_or_applied_or_studied_to_treat` 54,
+  `predisposes_to_condition` 26, `has_chemical_role` 24, `diagnoses` 9,
+  `ameliorates_condition` 7) disappear because every one of their statements
+  touches an excluded-category entity, which the category filter removes.
+
 Encoding is not attached yet: `features.dense`, `statement_attributes` and
 `publications` are null in both manifests. Two credential gaps block it. The
 untracked wenceslaus `.envrc` exports `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`
