@@ -88,6 +88,7 @@ def write_batch_shards(
     edge_types = arrays.get("edge_type_id")
     if edge_types is None:
         edge_types = _edge_type_ids(edges, relations, splits, types)
+    contexts = arrays.get("context_id", np.full(len(relations), -1, dtype=np.int64))
     for split_id, label in enumerate(("train", "validation", "test")):
         selected = np.flatnonzero(splits == split_id)
         for start in range(0, len(selected), chunk_size):
@@ -156,6 +157,7 @@ def write_batch_shards(
                 edge_type_id=save("edge_type_id", neighborhood.edge_type_id),
                 statement_id=save("statement_id", neighborhood.statement_id),
                 positive_statement_id=save("positive_statement_id", positive.astype(np.int64)),
+                positive_context_id=save("positive_context_id", contexts[positive].astype(np.int64)),
                 negative=NegativeBatch(
                     subject=save("negative_subject", head),
                     object=save("negative_object", tail),

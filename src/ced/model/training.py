@@ -187,11 +187,11 @@ def config_hash(
         "seed": seed,
         "auxiliary_weight": auxiliary_weight,
         "publication_feature_key": (document.get("publications") or {}).get("feature_key"),
-        "model_version": 4,
+        "model_version": 5,
     }
     if document.get("statement_attributes"):
         payload.update(
-            model_version=4,
+            model_version=5,
             attribute_weight=attribute_weight,
             statement_attributes=document["statement_attributes"],
         )
@@ -221,6 +221,24 @@ def _subsample(
     keep = torch.arange(edge_index.shape[1], device=edge_index.device) % reduction == 0
     keep |= torch.isin(statement_id, supervision)
     return edge_index[:, keep], relation_id[keep], edge_type_id[keep], statement_id[keep]
+
+
+def _decoder_context(
+    state: torch.Tensor, global_nodes: torch.Tensor, context_ids: torch.Tensor
+) -> dict[str, torch.Tensor]:
+    """Resolve global family entity IDs into sampled hidden states without silent fallbacks."""
+    valid = context_ids >= 0
+    if not bool(valid.any()):
+        return {}
+    if global_nodes.numel() == 0:
+        raise ValueError("family context requires sampled graph nodes")
+    clamped = context_ids.clamp_min(0)
+    positions = torch.searchsorted(global_nodes, clamped)
+    gathered = positions.clamp_max(global_nodes.numel() - 1)
+    matches = (positions < global_nodes.numel()) & (global_nodes[gathered] == clamped)
+    if bool((valid & ~matches).any()):
+        raise ValueError("family context entity is missing from the sampled training graph")
+    return {"contexts": state[gathered], "context_mask": valid}
 
 
 def _supervision_mask(positive: torch.Tensor, unique_statements: torch.Tensor) -> torch.Tensor:
@@ -319,6 +337,11 @@ def train_step(
     unique_statements = torch.unique(statement_id)
     selected = _supervision_mask(positive, unique_statements)
     positive = positive[selected]
+    positive_context = (
+        _load(graph.positive_context_id, root, device)[selected]
+        if graph.positive_context_id is not None
+        else torch.full((positive.numel(),), -1, dtype=torch.long, device=device)
+    )
     positions = torch.searchsorted(unique_statements, positive)
     heads = edge_index[0, positions]
     tails = edge_index[1, positions]
@@ -346,8 +369,18 @@ def train_step(
         negative_relations = (
             relations[:, None].expand(-1, negative_subject.shape[1]).reshape(-1)[negative_valid.reshape(-1)]
         )
-        positive_scores = model.decoder.score(state[heads], relations, state[tails])
-        negative_scores = model.decoder.score(state[subjects], negative_relations, state[objects])
+        negative_context = (
+            positive_context[:, None].expand(-1, negative_subject.shape[1]).reshape(-1)[negative_valid.reshape(-1)]
+        )
+        positive_scores = model.decoder.score(
+            state[heads], relations, state[tails], **_decoder_context(state, global_nodes, positive_context)
+        )
+        negative_scores = model.decoder.score(
+            state[subjects],
+            negative_relations,
+            state[objects],
+            **_decoder_context(state, global_nodes, negative_context),
+        )
         scores = torch.cat((positive_scores, negative_scores))
         targets = torch.cat((torch.ones_like(positive_scores), torch.zeros_like(negative_scores)))
         loss = link_loss(scores, targets)

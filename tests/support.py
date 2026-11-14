@@ -55,6 +55,7 @@ def synthetic_dataset(root: Path, *, batches: int = 3, nodes_per_batch: int = 64
         "tail": save_tensor(root, "tail", tail),
         "relation_id": save_tensor(root, "relation_id", relations),
         "split": save_tensor(root, "split", splits),
+        "context_id": save_tensor(root, "context_id", np.full(statements, -1, dtype=np.int64)),
         "type_set_id": save_tensor(root, "type_set_id", types),
         "edge_type_id": save_tensor(root, "edge_type_id", edge_types),
     }

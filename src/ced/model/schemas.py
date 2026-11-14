@@ -161,6 +161,7 @@ class GraphBatch(ConfigBase):
     edge_type_id: TensorRef
     statement_id: TensorRef
     positive_statement_id: TensorRef
+    positive_context_id: TensorRef | None = None
     negative: NegativeBatch
     node_features: FeatureBatch = Field(default_factory=FeatureBatch)
     statement_features: FeatureBatch = Field(default_factory=FeatureBatch)
@@ -303,10 +304,12 @@ class PublicationFeatureStore(ConfigBase):
 
 
 class DatasetManifest(ConfigBase):
-    schema_version: int = 3
+    schema_version: int = 4
     dataset_id: str
     snapshot_id: str
     seed: int
+    view: Literal["full", "treatment_free"] = "full"
+    unresolved_family_contexts: int = Field(default=0, ge=0)
     fit_split: Literal["train", "all"] = "train"
     entities: int = Field(gt=0)
     relations: int = Field(gt=0)
@@ -332,6 +335,7 @@ class DatasetManifest(ConfigBase):
             "split": [self.statements],
             "type_set_id": [self.entities],
             "edge_type_id": [self.statements],
+            "context_id": [self.statements],
         }
         if self.statements and self.edge_type_count < 1:
             raise ValueError("edge type count must be positive when statements exist")

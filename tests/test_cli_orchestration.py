@@ -78,6 +78,8 @@ def test_cli_subcommands_delegate_exact_arguments(monkeypatch: pytest.MonkeyPatc
     cli.encode_publications("dataset-1", download=True, yes=True)
     cli.train("dataset-1", epochs=2, seed=7, resume="run-9", yes=True)
     cli.evaluate("run-9", split="validation", ranking="sampled", seed=7, yes=True)
+    cli.analyze(["run-8", "run-9"], treatment_free_runs=["free-8"], analysis_id="ab-test", yes=True)
+    cli.figures("ab-test")
     cli.config_validate()
     cli.check()
 
@@ -90,6 +92,17 @@ def test_cli_subcommands_delegate_exact_arguments(monkeypatch: pytest.MonkeyPatc
         ["encode-publications", "dataset-1", "--download", "--yes"],
         ["train", "dataset-1", "--epochs", "2", "--seed", "7", "--resume", "run-9", "--yes"],
         ["evaluate", "run-9", "--split", "validation", "--ranking", "sampled", "--seed", "7", "--yes"],
+        [
+            "analyze",
+            "run-8",
+            "run-9",
+            "--treatment-free-run",
+            "free-8",
+            "--analysis-id",
+            "ab-test",
+            "--yes",
+        ],
+        ["figures", "ab-test"],
         ["config", "validate"],
         ["check"],
     ]
@@ -103,13 +116,15 @@ def test_upload_flags_and_retry_delegate_exact_arguments(monkeypatch: pytest.Mon
     cli.build(upload=False)
     cli.prepare("snapshot-1", upload=False)
     cli.encode_text("dataset-1", upload=False)
-    cli.publish(snapshot="snapshot-1", dataset="dataset-1")
+    cli.prepare("snapshot-2", upload=False, treatment_free=True)
+    cli.publish(snapshot="snapshot-1", dataset="dataset-1", analysis="ab-test")
 
     assert recorded == [
         ["build", "--no-upload"],
         ["prepare", "snapshot-1", "--no-upload"],
         ["encode-text", "dataset-1", "--no-upload"],
-        ["publish", "--snapshot", "snapshot-1", "--dataset", "dataset-1"],
+        ["prepare", "snapshot-2", "--no-upload", "--treatment-free"],
+        ["publish", "--snapshot", "snapshot-1", "--dataset", "dataset-1", "--analysis", "ab-test"],
     ]
 
 
@@ -126,7 +141,9 @@ def test_remote_workflow_publishes_after_each_producer(tmp_path: Path, monkeypat
         return snapshot
 
     monkeypatch.setattr("ced.kg.pipeline.build_graph", built)
-    monkeypatch.setattr("ced.model.prepare.prepare_dataset", lambda runtime, name: events.append("prepare") or dataset)
+    monkeypatch.setattr(
+        "ced.model.prepare.prepare_dataset", lambda runtime, name, **kwargs: events.append("prepare") or dataset
+    )
     monkeypatch.setattr(
         "ced.model.encoding.encode_dataset_text", lambda runtime, name, **kwargs: events.append("encode")
     )
@@ -155,7 +172,9 @@ def test_remote_workflow_can_skip_uploads(tmp_path: Path, monkeypatch: pytest.Mo
     monkeypatch.setattr(cli, "is_remote_worker", lambda: True)
     monkeypatch.setattr(cli, "load_runtime", lambda: config)
     monkeypatch.setattr("ced.kg.pipeline.build_graph", lambda *args, **kwargs: events.append("build") or Path("graph"))
-    monkeypatch.setattr("ced.model.prepare.prepare_dataset", lambda *args: events.append("prepare") or Path("dataset"))
+    monkeypatch.setattr(
+        "ced.model.prepare.prepare_dataset", lambda *args, **kwargs: events.append("prepare") or Path("dataset")
+    )
     monkeypatch.setattr("ced.model.encoding.encode_dataset_text", lambda *args, **kwargs: events.append("encode"))
     monkeypatch.setattr("ced.publication.publish_snapshot", lambda *args: events.append("unexpected-graph-upload"))
     monkeypatch.setattr("ced.publication.publish_dataset", lambda *args: events.append("unexpected-encoded-upload"))
@@ -163,7 +182,7 @@ def test_remote_workflow_can_skip_uploads(tmp_path: Path, monkeypatch: pytest.Mo
     cli.build(upload=False)
     cli.prepare("snapshot", upload=False)
     cli.encode_text("dataset", upload=False)
-    with pytest.raises(ValueError, match="select a snapshot or dataset"):
+    with pytest.raises(ValueError, match="select a snapshot, dataset, or analysis"):
         cli.publish()
     assert events == ["build", "prepare", "encode"]
 

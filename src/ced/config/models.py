@@ -137,6 +137,48 @@ class EvaluationSettings(ConfigBase):
     selection_metric: str = "ced_family.mrr"
 
 
+class AnalysisSettings(ConfigBase):
+    """Prespecified A/B analysis settings; no post-hoc cluster or probability tuning."""
+
+    ced_entity_id: str = ""
+    expected_families: int = Field(default=24, ge=3)
+    minimum_model_seeds: int = Field(default=5, ge=1)
+    cluster_ks: list[int] = Field(default=[2, 3, 4], min_length=1)
+    cluster_initializations: int = Field(default=50, ge=1)
+    cluster_max_iterations: int = Field(default=300, ge=1)
+    bootstrap_resamples: int = Field(default=100, ge=0)
+    seed: int = 20261112
+    primary_weighting: Literal["n", "sqrt_n", "one"] = "n"
+    top_candidates: int = Field(default=10, ge=1)
+    score_batch_size: int = Field(default=4096, ge=1)
+    datamap_neighbors: int = Field(default=5, ge=1)
+    calibration_min_positives: int = Field(default=20, ge=1)
+    calibration_min_negatives: int = Field(default=20, ge=1)
+    calibration_min_families: int = Field(default=5, ge=1)
+    calibration_bins: int = Field(default=10, ge=2)
+    drug_categories: list[str] = Field(
+        default=["biolink:Drug", "biolink:SmallMolecule", "biolink:ChemicalEntity", "biolink:MolecularEntity"],
+        min_length=1,
+    )
+    procedure_categories: list[str] = Field(
+        default=["biolink:Treatment", "biolink:ClinicalIntervention", "biolink:Procedure", "biolink:SurgicalProcedure"],
+        min_length=1,
+    )
+    approval_predicates: list[str] = Field(default=["biolink:approved_for", "biolink:approved_to_treat"], min_length=1)
+    approval_sources: list[str] = Field(default=["drug-approvals"], min_length=1)
+    require_semantic_features: bool = True
+
+    @model_validator(mode="after")
+    def validate_analysis(self) -> AnalysisSettings:
+        if sorted(set(self.cluster_ks)) != self.cluster_ks or any(k < 2 for k in self.cluster_ks):
+            raise ValueError("analysis cluster_ks must be unique, sorted, and at least 2")
+        if self.datamap_neighbors >= self.expected_families:
+            raise ValueError("datamap_neighbors must be smaller than expected_families")
+        if self.ced_entity_id and ":" not in self.ced_entity_id:
+            raise ValueError("analysis ced_entity_id must be a canonical CURIE")
+        return self
+
+
 class RuntimeConfig(ConfigBase):
     schema_version: int = 1
     remote_host: str = "wenceslaus"
@@ -159,6 +201,7 @@ class RuntimeConfig(ConfigBase):
     evaluation: EvaluationSettings = Field(default_factory=EvaluationSettings)
     text_encoding: TextEncodingSettings = Field(default_factory=TextEncodingSettings)
     publication_embeddings: PublicationEmbeddingSettings = Field(default_factory=PublicationEmbeddingSettings)
+    analysis: AnalysisSettings = Field(default_factory=AnalysisSettings)
 
     @model_validator(mode="before")
     @classmethod
@@ -174,6 +217,7 @@ class RuntimeConfig(ConfigBase):
             "OMP_NUM_THREADS",
             "OPENBLAS_NUM_THREADS",
             "MKL_NUM_THREADS",
+            "NUMBA_NUM_THREADS",
             "NUMEXPR_NUM_THREADS",
             "POLARS_MAX_THREADS",
             "RAYON_NUM_THREADS",

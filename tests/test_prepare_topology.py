@@ -115,7 +115,9 @@ def write_snapshot(root: Path) -> None:
     (root / "checksums.json").write_text(json.dumps(checksums), encoding="utf-8")
 
 
-def prepare(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, RuntimeConfig]:
+def prepare(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, treatment_free: bool = False
+) -> tuple[Path, Path, RuntimeConfig]:
     monkeypatch.setattr("ced.model.prepare.require_cpu_worker", lambda runtime: None)
     runtime = RuntimeConfig.model_validate(
         {
@@ -128,7 +130,7 @@ def prepare(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path
     )
     snapshot = runtime.artifact_path("snapshots", "snapshot")
     write_snapshot(snapshot)
-    dataset = prepare_dataset(runtime, "snapshot")
+    dataset = prepare_dataset(runtime, "snapshot", treatment_free=treatment_free)
     return snapshot, dataset, runtime
 
 
@@ -143,8 +145,16 @@ def test_prepare_dataset_streams_topology_and_features(tmp_path: Path, monkeypat
     _, dataset, runtime = prepare(tmp_path, monkeypatch)
     manifest = json.loads((dataset / "manifest.json").read_text())
 
-    assert manifest["schema_version"] == 3
-    assert set(manifest["tensors"]) == {"head", "tail", "relation_id", "split", "type_set_id", "edge_type_id"}
+    assert manifest["schema_version"] == 4
+    assert set(manifest["tensors"]) == {
+        "head",
+        "tail",
+        "relation_id",
+        "split",
+        "context_id",
+        "type_set_id",
+        "edge_type_id",
+    }
     edge_types = TensorRef.model_validate(manifest["tensors"]["edge_type_id"]).load(dataset)
     train = TensorRef.model_validate(manifest["tensors"]["split"]).load(dataset) == 0
     assert manifest["edge_type_count"] == 1 + int(edge_types[train].max())
@@ -166,6 +176,7 @@ def test_prepare_dataset_streams_topology_and_features(tmp_path: Path, monkeypat
         "statement_id",
         "group_id",
         "split",
+        "context_id",
         "head",
         "relation_id",
         "tail",

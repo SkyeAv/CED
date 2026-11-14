@@ -54,9 +54,16 @@ class _RecordingDecoder(ComplexDecoder):
         super().__init__(2, relations=1)
         self.calls: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
 
-    def score(self, subjects: torch.Tensor, relations: torch.Tensor, objects: torch.Tensor) -> torch.Tensor:
+    def score(
+        self,
+        subjects: torch.Tensor,
+        relations: torch.Tensor,
+        objects: torch.Tensor,
+        contexts: torch.Tensor | None = None,
+        context_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
         self.calls.append((subjects.detach().clone(), relations.detach().clone(), objects.detach().clone()))
-        return super().score(subjects, relations, objects)
+        return super().score(subjects, relations, objects, contexts, context_mask)
 
 
 def _write_graph(root: Path) -> GraphBatch:

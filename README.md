@@ -220,6 +220,76 @@ For each statement, CED mean-pools resolved publication vectors and computes `lo
 
 Publication features change the training configuration hash. Prepare and encode the dataset before starting a new run; checkpoints created before publication encoding are not resumed into the new model contract.
 
+## Reproducible deliverable A/B analyses
+
+The analysis pipeline implements family clustering/datamaps (A) and global/family-conditioned treatment association scoring (B). It does not implement deliverable C explanations. It requires prepared dataset schema 4 or newer, at least five distinct full-model checkpoints for a paper run, non-random semantic features, and an explicit canonical CED CURIE. Set the latter in untracked machine configuration after checking the fullmap mapping:
+
+```sh
+export CED_ENTITY_ID=PREFIX:IDENTIFIER
+```
+
+Prepare a separate treatment-free dataset before training comparison checkpoints. Treatment and management statements are removed before feature preparation, splitting, negative sampling, and training, rather than only during inference.
+
+```sh
+uv run --no-sync ced prepare <snapshot-id>
+uv run --no-sync ced prepare <snapshot-id> --treatment-free
+uv run --no-sync ced encode-text <dataset-id> --provider modal_ensemble --yes
+uv run --no-sync ced encode-attributes <dataset-id> --provider random --dimension 256
+uv run --no-sync ced train <dataset-id> --seed 20261110 --yes
+# Repeat for the prespecified seeds and the treatment-free dataset.
+```
+
+Run analysis on `wenceslaus`. Only hidden-state/scoring inference runs on Modal; extraction, clustering, ranking, calibration, stats finalization, and figures stay on the machine. Existing validated analyses and completed per-seed inference are reused.
+
+```sh
+uv run --no-sync ced analyze run-seed-1 run-seed-2 run-seed-3 run-seed-4 run-seed-5 \
+  --treatment-free-run free-seed-1 --treatment-free-run free-seed-2 \
+  --treatment-free-run free-seed-3 --treatment-free-run free-seed-4 \
+  --treatment-free-run free-seed-5 --yes
+uv run --no-sync ced figures <analysis-id>
+uv run --no-sync ced publish --analysis <analysis-id>
+```
+
+`analyze` prints the local report path and `evaluation/inference-stats.parquet`. Each `runs/<run-id>/inference-stats.json` records device, checkpoint/request hashes, row counts, timing, memory, downloaded bytes, and artifact checksums. Candidate and calibration request parquet files freeze declared pools and deterministic negatives before paid inference.
+
+### Stable analysis artifacts
+
+Each `.ced/reports/<analysis-id>/` is content-versioned and immutable after completion. A partial directory preserves completed seed downloads for resume. The manifest contains SHA-256, byte size, row count, and table identity for every artifact.
+
+| Path | Contents |
+| --- | --- |
+| `schemas.json` | Explicit Arrow fields, nullability, parquet paths, and HF configs |
+| `inputs/` | Frozen candidate/calibration requests and empty embedding-only requests |
+| `runs/<run-id>/` | Exact-ID node embeddings, `z_node.safetensors`, raw scores, checksums, stats |
+| `families/` | Profiles, clinical fractions, assignments, stability, co-assignment, assignment frequencies, evidence |
+| `datamap/` | UMAP coordinates and exact entity-selection rules |
+| `treatments/` | Candidate/regulatory metadata, observed evidence, exclusions, global/family rankings, novel shortlists, procedures, scorecards |
+| `evaluation/` | Calibration predictions/metrics/bins, personalization comparison, inference stats |
+| `paper/` | Reproducible PNG/PDF figures, three CSV tables, analysis summary |
+
+Full rankings retain `applied_to_treat` and `treats` separately, raw-score mean/standard deviation across seeds, context deltas, ranks, calibration-scope scores, evidence IDs, regulatory status, and safety flags. Novel shortlists exclude known associations and contraindication-flagged candidates. Unknown regulatory or safety status is not called unapproved or safe. Calibrated values are association probabilities only; insufficient validation support produces null probabilities with an explicit status.
+
+`ced figures <analysis-id>` reads only stored parquet and `analysis-configuration.json`. It never loads a checkpoint, rebuilds a dataset, recomputes UMAP, or invokes Modal. Figure changes therefore leave frozen input/score checksums unchanged.
+
+### Hugging Face splits
+
+`ced publish --analysis` places the report under `analysis/<analysis-id>/` in the existing `SkyeAv/ced` dataset and regenerates one card covering graph, encoded, and analysis artifacts. Each table has an analysis-specific config and a split matching its directory:
+
+```python
+from datasets import load_dataset
+
+features = load_dataset("SkyeAv/ced", "analysis-<analysis-id>-family-features", split="families")
+rankings = load_dataset("SkyeAv/ced", "analysis-<analysis-id>-family-treatment-rankings", split="treatments")
+```
+
+Raw per-seed scores and embeddings include `run_id`. The same dataset contains the schemas and data needed to reproduce every figure without another model run.
+
+### Clustering implementation
+
+Family-size weighting (`n`, `sqrt_n`, or `1`) is applied inside deterministic weighted k-means++ fitting, with multiple initializations, five or more model seeds for paper runs, bootstrap family resampling, and leave-one-family-out resampling. Cluster IDs are aligned by maximum overlap. k is selected by the prespecified `0.5 * mean_ARI + 0.3 * scaled_silhouette + 0.2 * parsimony` rule on the primary full-graph view only.
+
+cuML was evaluated rather than added as a dependency. Current [cuML KMeans](https://docs.rapids.ai/api/cuml/stable/api/generated/cuml.cluster.KMeans/) supports `sample_weight`, and [cuML UMAP](https://docs.rapids.ai/api/cuml/stable/api/generated/cuml.manifold.UMAP/) is available, but 24-family weighted fits and their many resamples are dominated by GPU launch/transfer overhead. CPU weighted k-means is the efficient reproducible choice here. Reassess GPU UMAP only with a measured, much larger neighborhood workload.
+
 ## Development
 
 Keep code typed, concise, Ruff-formatted, and Pyright-clean. Use PyTorch for model and matrix math. NumPy and Arrow handle in-memory arrays and DuckDB handoff, with conversion to Torch tensors before computation. Persist topology, feature, batch, and embedding tensors as `.safetensors` files read through `TensorRef`; reserve Parquet for tabular KG data, vocabularies, and indexes. Preparation streams DuckDB results and never iterates per statement. Tests must remain offline and hermetic unless explicitly marked and approved.

@@ -11,7 +11,7 @@ from uuid import uuid4
 import modal
 import pyarrow.parquet as pq
 
-from ced.acquisition.base import atomic_write_json
+from ced.acquisition.base import atomic_write_json, sha256_file
 from ced.config.models import RuntimeConfig
 from ced.modal_plan import (
     FunctionRunner,
@@ -179,7 +179,26 @@ def create_app(
         volume.commit()
         return report
 
-    functions: dict[str, Any] = {"train_group": train_group, "evaluate": evaluate}
+    @app.function(**common)
+    def infer(payload: dict[str, Any], volume: Any) -> dict[str, Any]:
+        from ced.model.inference import infer_dataset
+
+        root = _prepare(payload, volume)
+        report = infer_dataset(
+            root,
+            root / "analysis/scoring-requests.parquet",
+            root / "analysis/calibration-requests.parquet",
+            Path(payload["output_prefix"]),
+            Path(payload["checkpoint_path"]),
+            run_id=payload["run_id"],
+            config_sha256=payload["config_sha256"],
+            device=payload.get("device", "cuda"),
+            batch_size=payload.get("batch_size", 4096),
+        )
+        volume.commit()
+        return report
+
+    functions: dict[str, Any] = {"train_group": train_group, "evaluate": evaluate, "infer": infer}
     if include_encoding:
         model_volume = modal.Volume.from_name("ced-text-models-v1", create_if_missing=True)
         encoding_common = common | {
@@ -346,3 +365,80 @@ def evaluate_remote(
     report.update({"split": split, "ranking": ranking})
     atomic_write_json(run_root / "evaluation.json", report)
     return run_root
+
+
+def inference_remote(
+    runtime: RuntimeConfig,
+    run: str,
+    analysis_root: Path,
+    *,
+    assume_yes: bool = False,
+    batch_size: int = 4096,
+    score: bool = True,
+) -> Path:
+    """Run one seed on Modal, then leave validated immutable outputs and stats on this machine."""
+    from ced.kg.audit import validate_checksums
+
+    require_cpu_worker(runtime)
+    run_root = runtime.artifact_path("runs", run)
+    config = json.loads((run_root / "run-config.json").read_text())
+    if config.get("dataset") is None or config.get("mode") != "train":
+        raise ValueError("inference requires a completed training run")
+    checkpoint = run_root / "checkpoint.pt"
+    metadata = json.loads((run_root / "checkpoint.json").read_text())
+    validate_checkpoint(run_root, metadata["config_hash"])
+    root = runtime.artifact_path("datasets", config["dataset"])
+    requests = analysis_root / ("inputs/scoring-requests.parquet" if score else "inputs/empty-requests.parquet")
+    calibration = analysis_root / (
+        "inputs/calibration-requests.parquet" if score else "inputs/empty-calibration-requests.parquet"
+    )
+    plan = dataset_transfer_plan(
+        root,
+        runtime,
+        "infer",
+        extra_shared={
+            "analysis/scoring-requests.parquet": requests,
+            "analysis/calibration-requests.parquet": calibration,
+        },
+    )
+    output = analysis_root / "runs" / run
+    staging = output.with_name(f"{output.name}.partial")
+    if output.is_dir():
+        stats = json.loads((output / "inference-stats.json").read_text())
+        if stats.get("checkpoint_sha256") != sha256_file(checkpoint):
+            raise ValueError("cached inference belongs to a different checkpoint")
+        if stats.get("request_sha256") != sha256_file(requests) or stats.get(
+            "calibration_request_sha256"
+        ) != sha256_file(calibration):
+            raise ValueError("cached inference belongs to different frozen scoring requests")
+        validate_checksums(output, stats["artifact_sha256"])
+        return output
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    for name in ("checkpoint.pt", "checkpoint.sha256", "checkpoint.json"):
+        shutil.copy2(run_root / name, staging / name)
+    confirm_paid(plan, runtime, assume_yes=assume_yes)
+    try:
+        with modal.Volume.ephemeral(version=2) as volume:
+            app, functions = create_app(runtime, volume, f"ced-infer-{run_root.name}")
+            adapter = ModalVolumeAdapter(volume)
+            with app.run():
+                execute_plan(
+                    plan,
+                    runtime,
+                    adapter,
+                    ModalFunctionRunner(functions, volume),
+                    staging,
+                    payload_overrides={
+                        "run_id": run,
+                        "config_sha256": metadata["config_hash"],
+                        "batch_size": batch_size,
+                    },
+                )
+        for name in ("checkpoint.pt", "checkpoint.sha256", "checkpoint.json"):
+            (staging / name).unlink()
+        staging.rename(output)
+        return output
+    finally:
+        for name in ("checkpoint.pt", "checkpoint.sha256", "checkpoint.json"):
+            (staging / name).unlink(missing_ok=True)

@@ -180,17 +180,20 @@ class SemanticFeatureProvider(nn.Module):
         self._head = TensorRef.model_validate(document["tensors"]["head"])
         self._tail = TensorRef.model_validate(document["tensors"]["tail"])
         self._split = TensorRef.model_validate(document["tensors"]["split"])
+        self.degree_scope = "train"
+        self._degree_cache_scope = "train"
         self.register_buffer("node_degrees", torch.empty(0, dtype=torch.float32), persistent=False)
 
     def _degrees(self, device: torch.device) -> torch.Tensor:
-        if self.node_degrees.numel() != self.node_count:
+        if self.node_degrees.numel() != self.node_count or self._degree_cache_scope != self.degree_scope:
             head = torch.from_numpy(self._head.load(self.root)).to(device)
             tail = torch.from_numpy(self._tail.load(self.root)).to(device)
             split = torch.from_numpy(self._split.load(self.root)).to(device)
-            train = split == 0
-            degrees = torch.bincount(head[train], minlength=self.node_count)
-            degrees += torch.bincount(tail[train], minlength=self.node_count)
+            selected = split >= 0 if self.degree_scope == "all" else split == 0
+            degrees = torch.bincount(head[selected], minlength=self.node_count)
+            degrees += torch.bincount(tail[selected], minlength=self.node_count)
             self.node_degrees = degrees.to(torch.float32)
+            self._degree_cache_scope = self.degree_scope
         return self.node_degrees
 
     def _load_part(self, index: int) -> torch.Tensor:

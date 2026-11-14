@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 from ced.acquisition.base import atomic_write_json, sha256_file
 from ced.config.models import RuntimeConfig
 from ced.kg.audit import validate_checksums
+from ced.model.contexts import TREATMENT_FREE_CATEGORIES, TREATMENT_FREE_PREDICATES, family_context_sql
 from ced.model.feature_store import prepare_features
 from ced.model.pruning import prune_isolated_trees
 from ced.model.schemas import DatasetManifest, TensorRef, VocabularyArtifact
@@ -28,14 +29,16 @@ def save_tensor(root: Path, name: str, values: np.ndarray) -> TensorRef:
     return TensorRef(path=path.name, dtype=str(array.dtype), shape=list(array.shape), sha256=sha256_file(path))
 
 
-def prepare_dataset(runtime: RuntimeConfig, snapshot: str) -> Path:
-    """Create disk-backed numeric topology without collecting the graph in Python."""
+def prepare_dataset(runtime: RuntimeConfig, snapshot: str, *, treatment_free: bool = False) -> Path:
+    """Create disk-backed topology and explicit family contexts without collecting the graph."""
     require_cpu_worker(runtime)
     source = runtime.artifact_path("snapshots", snapshot)
     manifest = json.loads((source / "manifest.json").read_text())
     validate_checksums(source, json.loads((source / "checksums.json").read_text()))
+    view = "treatment_free" if treatment_free else "full"
     dataset_id = hashlib.sha256(
-        f"{snapshot}\0{runtime.split.model_dump_json()}\0{runtime.preprocessing.model_dump_json()}\0topology-v4".encode()
+        f"{snapshot}\0{runtime.split.model_dump_json()}\0{runtime.preprocessing.model_dump_json()}"
+        f"\0{view}\0topology-v5".encode()
     ).hexdigest()
     target = runtime.artifact_path("datasets", dataset_id)
     if target.exists():
@@ -51,10 +54,26 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str) -> Path:
         connection.execute(f"SET threads={runtime.cpu_workers}")
         connection.execute("SET memory_limit=?", [runtime.memory_limit])
         connection.execute("SET temp_directory=?", [str(root / "spill")])
-        connection.read_parquet(str(source / "nodes/*.parquet")).create_view("nodes")
-        connection.read_parquet(str(source / "statements/*.parquet")).create_view("statements")
+        connection.read_parquet(str(source / "nodes/*.parquet")).create_view("source_nodes")
+        connection.read_parquet(str(source / "statements/*.parquet")).create_view("source_statements")
+        if treatment_free:
+            predicates = ", ".join(f"'{value}'" for value in sorted(TREATMENT_FREE_PREDICATES))
+            categories = ", ".join(f"'{value}'" for value in sorted(TREATMENT_FREE_CATEGORIES))
+            connection.execute(
+                f"CREATE VIEW nodes AS SELECT * FROM source_nodes WHERE NOT list_has_any(categories, [{categories}])"
+            )
+            connection.execute(
+                f"""CREATE VIEW statements AS SELECT * FROM source_statements
+                WHERE predicate NOT IN ({predicates})
+                  AND subject IN (SELECT id FROM nodes) AND object IN (SELECT id FROM nodes)"""
+            )
+        else:
+            connection.execute("CREATE VIEW nodes AS SELECT * FROM source_nodes")
+            connection.execute("CREATE VIEW statements AS SELECT * FROM source_statements")
         pruning = prune_isolated_trees(connection, runtime.preprocessing.isolated_tree_max_nodes)
-        if pruning.input_nodes != counts["nodes"] or pruning.input_statements != counts["statements"]:
+        if not treatment_free and (
+            pruning.input_nodes != counts["nodes"] or pruning.input_statements != counts["statements"]
+        ):
             raise ValueError("snapshot manifest counts do not match pruning inputs")
         entity_count = pruning.input_nodes - pruning.pruned_nodes
         total = pruning.input_statements - pruning.pruned_statements
@@ -66,8 +85,8 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str) -> Path:
             FROM nodes n LEFT JOIN pruned_nodes p ON n.id = p.id WHERE p.id IS NULL"""
         )
         connection.execute(
-            """CREATE VIEW retained_statements AS
-            SELECT s.* FROM statements s
+            f"""CREATE VIEW retained_statements AS
+            SELECT s.*, {family_context_sql("s.qualifiers_json")} AS family_context FROM statements s
             LEFT JOIN pruned_nodes h ON s.subject = h.id LEFT JOIN pruned_nodes t ON s.object = t.id
             WHERE h.id IS NULL AND t.id IS NULL"""
         )
@@ -101,13 +120,16 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str) -> Path:
                         WHEN ('0x' || substr(sha256(? || chr(0) || g.group_id), 1, 16))::UBIGINT
                              < ('0x' || ?)::UBIGINT THEN 1
                         ELSE 2 END AS TINYINT) AS split,
+                    CAST(g.context_id AS BIGINT) AS context_id,
                     CAST(g.head AS BIGINT) AS head, CAST(g.relation AS BIGINT) AS relation_id,
                     CAST(g.tail AS BIGINT) AS tail
                 FROM (
                     SELECT s.id, s.relation_role AS role, h.idx AS head, r.idx AS relation, t.idx AS tail,
-                        sha256(s.subject || chr(0) || s.predicate || chr(0) || s.object) AS group_id
+                        coalesce(f.idx, -1) AS context_id,
+                        CASE WHEN s.family_context IS NOT NULL THEN sha256('family' || chr(0) || s.family_context)
+                             ELSE sha256(s.subject || chr(0) || s.predicate || chr(0) || s.object) END AS group_id
                     FROM retained_statements s JOIN entities h ON s.subject = h.id JOIN entities t ON s.object = t.id
-                    JOIN relations r ON s.predicate = r.id) g
+                    JOIN relations r ON s.predicate = r.id LEFT JOIN entities f ON s.family_context = f.id) g
                 ORDER BY g.id)
                TO '{topology}' (FORMAT PARQUET, COMPRESSION ZSTD)""".format(topology=root / "topology.parquet"),
             [seed, train_bound, seed, valid_bound],
@@ -121,12 +143,15 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str) -> Path:
         # Shard sampling needs random access to the topology. It runs from RAM at a
         # documented budget of roughly 26 bytes per statement; see
         # .ralph/specs/performance-and-memory.md.
-        topology = pq.read_table(root / "topology.parquet", columns=["head", "tail", "relation_id", "split"])
+        topology = pq.read_table(
+            root / "topology.parquet", columns=["head", "tail", "relation_id", "split", "context_id"]
+        )
         arrays = {
             "head": topology.column("head").to_numpy(zero_copy_only=False),
             "tail": topology.column("tail").to_numpy(zero_copy_only=False),
             "relation_id": topology.column("relation_id").to_numpy(zero_copy_only=False),
             "split": topology.column("split").to_numpy(zero_copy_only=False),
+            "context_id": topology.column("context_id").to_numpy(zero_copy_only=False),
             "type_set_id": pq.read_table(root / "entities.parquet", columns=["type_set_id"])
             .column("type_set_id")
             .to_numpy(zero_copy_only=False),
@@ -153,10 +178,17 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str) -> Path:
             vocabularies[name] = VocabularyArtifact(
                 path=f"{name}.parquet", rows=rows[0], sha256=checksums[f"{name}.parquet"]
             )
+        unresolved_contexts = connection.execute(
+            "SELECT count(*) FROM retained_statements WHERE family_context IS NOT NULL "
+            "AND family_context NOT IN (SELECT id FROM entities)"
+        ).fetchone()
+        assert unresolved_contexts is not None
         result = DatasetManifest(
             dataset_id=dataset_id,
             snapshot_id=snapshot,
             seed=runtime.split.seed,
+            view=view,
+            unresolved_family_contexts=unresolved_contexts[0],
             pruning=pruning,
             entities=entity_count,
             relations=relation_count[0],

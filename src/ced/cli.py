@@ -138,15 +138,20 @@ def build(
 
 
 @app.command
-def prepare(snapshot: str, upload: bool = True) -> None:
-    """Prepare split and tensor shards on wenceslaus."""
-    arguments = ["prepare", snapshot, *(["--no-upload"] if not upload else [])]
+def prepare(snapshot: str, upload: bool = True, treatment_free: bool = False) -> None:
+    """Prepare full or treatment-free split and tensor shards on wenceslaus."""
+    arguments = [
+        "prepare",
+        snapshot,
+        *(["--no-upload"] if not upload else []),
+        *(["--treatment-free"] if treatment_free else []),
+    ]
 
     def action() -> None:
         from ced.publication import publish_dataset
 
         runtime = load_runtime()
-        dataset = import_module("ced.model.prepare").prepare_dataset(runtime, snapshot)
+        dataset = import_module("ced.model.prepare").prepare_dataset(runtime, snapshot, treatment_free=treatment_free)
         if upload:
             publish_dataset(runtime, dataset)
 
@@ -254,26 +259,71 @@ def encode_attributes(
 
 
 @app.command
-def publish(snapshot: str | None = None, dataset: str | None = None) -> None:
+def publish(snapshot: str | None = None, dataset: str | None = None, analysis: str | None = None) -> None:
     """Retry publication of a completed graph snapshot or encoded dataset."""
     arguments = [
         "publish",
         *_many("--snapshot", [snapshot] if snapshot else []),
         *_many("--dataset", [dataset] if dataset else []),
+        *_many("--analysis", [analysis] if analysis else []),
     ]
 
     def action() -> None:
-        if not snapshot and not dataset:
-            raise ValueError("select a snapshot or dataset to publish")
-        from ced.publication import publish_dataset, publish_snapshot
+        if not snapshot and not dataset and not analysis:
+            raise ValueError("select a snapshot, dataset, or analysis to publish")
+        from ced.publication import publish_analysis, publish_dataset, publish_snapshot
 
         runtime = load_runtime()
         if snapshot:
             publish_snapshot(runtime, runtime.artifact_path("snapshots", snapshot))
         if dataset:
             publish_dataset(runtime, runtime.artifact_path("datasets", dataset))
+        if analysis:
+            publish_analysis(runtime, runtime.artifact_path("reports", analysis))
 
     _remote_or_run(arguments, action)
+
+
+@app.command
+def analyze(
+    runs: list[str],
+    treatment_free_runs: list[str] | None = None,
+    analysis_id: str | None = None,
+    yes: bool = False,
+) -> None:
+    """Build reusable deliverable A/B artifacts with Modal inference and local stats."""
+    treatment_free_runs = treatment_free_runs or []
+    arguments = [
+        "analyze",
+        *runs,
+        *_many("--treatment-free-run", treatment_free_runs),
+        *(["--analysis-id", analysis_id] if analysis_id else []),
+        *(["--yes"] if yes else []),
+    ]
+
+    def action() -> None:
+        root = import_module("ced.analysis.pipeline").analyze(
+            load_runtime(),
+            runs,
+            treatment_free_runs=treatment_free_runs,
+            analysis_id=analysis_id,
+            assume_yes=yes,
+        )
+        print(f"Analysis: {root}")
+        print(f"Local inference stats: {root / 'evaluation/inference-stats.parquet'}")
+
+    _remote_or_run(arguments, action)
+
+
+@app.command
+def figures(analysis_id: str) -> None:
+    """Regenerate publication figures from stored parquet without model inference."""
+
+    def action() -> None:
+        root = import_module("ced.analysis.pipeline").regenerate_figures(load_runtime(), analysis_id)
+        print(f"Figures: {root / 'paper/figures'}")
+
+    _remote_or_run(["figures", analysis_id], action)
 
 
 @app.command

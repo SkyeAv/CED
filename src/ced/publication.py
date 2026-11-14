@@ -10,6 +10,7 @@ import yaml
 from huggingface_hub import HfApi
 
 from ced.acquisition.retry import is_transient_huggingface, retry_transient
+from ced.analysis.io import hf_configs
 from ced.config.models import RuntimeConfig
 from ced.kg.audit import validate_checksums
 from ced.model.schemas import DenseFeatureStore
@@ -92,6 +93,11 @@ def dataset_card(runtime: RuntimeConfig, files: set[str]) -> str:
             pattern = f"{split}/*/{suffix}"
             if any(fnmatch(path, pattern) for path in files):
                 configs.append(_config(split, table, pattern))
+    analyses = []
+    for path in _manifest_paths(runtime, "reports"):
+        if f"analysis/{path.parent.name}/manifest.json" in files:
+            analyses.append(path)
+            configs.extend(hf_configs(path.parent.name))
     metadata = {
         "pretty_name": "CED knowledge graph",
         "license": "other",
@@ -156,6 +162,17 @@ def dataset_card(runtime: RuntimeConfig, files: set[str]) -> str:
             f"| `{manifest['dataset_id']}` | `{manifest['snapshot_id']}` | {manifest['entities']} | "
             f"{manifest['statements']} | {pruning.get('pruned_nodes', 0)} | {encoders or 'none'} |"
         )
+    if analyses:
+        lines += [
+            "",
+            "## Reproducible A/B analyses",
+            "",
+            "Versioned parquet schemas, inputs, embeddings, scores, calibration tables, and figures are colocated. "
+            "Probabilities describe associations, not clinical benefit.",
+            "",
+        ]
+        for path in analyses:
+            lines.append(f"- `{path.parent.name}`: regenerate figures with `ced figures {path.parent.name}`.")
     return "\n".join(lines) + "\n"
 
 
@@ -283,3 +300,24 @@ def publish_dataset(runtime: RuntimeConfig, root: Path) -> None:
                 ),
             )
     _card(api, runtime, f"Update dataset card for encoded dataset {root.name}")
+
+
+def publish_analysis(runtime: RuntimeConfig, root: Path) -> None:
+    """Publish a validated A/B analysis in the existing CED dataset."""
+    from ced.analysis.io import validate_analysis
+
+    manifest = validate_analysis(root)
+    api = _client(runtime)
+    _retry(
+        runtime,
+        f"upload analysis {root.name}",
+        lambda: api.upload_folder(
+            folder_path=root,
+            path_in_repo=f"analysis/{root.name}",
+            repo_id=REPO_ID,
+            repo_type="dataset",
+            allow_patterns=["manifest.json", *manifest.artifacts],
+            commit_message=f"Publish reproducible A/B analysis {root.name}",
+        ),
+    )
+    _card(api, runtime, f"Update dataset card for analysis {root.name}")

@@ -68,6 +68,29 @@ text_encoding:
       model: Qwen/Qwen3-Embedding-0.6B
       revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
       dimension: 1024
+analysis:
+  # Required for A/B analysis: set the canonical fullmap CED CURIE in untracked machine config.
+  ced_entity_id: ${CED_ENTITY_ID:-}
+  expected_families: 24
+  minimum_model_seeds: 5
+  cluster_ks: [2, 3, 4]
+  cluster_initializations: 50
+  cluster_max_iterations: 300
+  bootstrap_resamples: 100
+  seed: 20261112
+  primary_weighting: n
+  top_candidates: 10
+  score_batch_size: 4096
+  datamap_neighbors: 5
+  calibration_min_positives: 20
+  calibration_min_negatives: 20
+  calibration_min_families: 5
+  calibration_bins: 10
+  drug_categories: [biolink:Drug, biolink:SmallMolecule, biolink:ChemicalEntity, biolink:MolecularEntity]
+  procedure_categories: [biolink:Treatment, biolink:ClinicalIntervention, biolink:Procedure, biolink:SurgicalProcedure]
+  approval_predicates: [biolink:approved_for, biolink:approved_to_treat]
+  approval_sources: [drug-approvals]
+  require_semantic_features: true
 publication_embeddings:
   repo_id: glusman-team/medcpt-ae
   revision: 3c923644c682a9664f1409ce07ae4e78b622bcf5

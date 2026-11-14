@@ -9,6 +9,8 @@ produced writer must stay byte-equal to this reference):
 - Supervision injection: the per-chunk train positives are passed as
   ``required`` to both samplers so every training batch keeps its own
   supervision statements in its message-passing set.
+- Family conditioning: ``positive_context_id`` stores the prepared family
+  context for each supervision statement, defaulting to -1 when absent.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ def write_batch_shards_reference(
         arrays[key] for key in ("head", "tail", "relation_id", "split", "type_set_id")
     )
     edges = np.stack((head, tail))
+    contexts = arrays.get("context_id", np.full(len(relations), -1, dtype=np.int64))
     examples = []
     chunk_size = max(1, runtime.batch.node_limit // (2 * (runtime.split.negatives + 1)))
     disk: DiskGraph | None = None
@@ -107,6 +110,7 @@ def write_batch_shards_reference(
                 edge_type_id=save("edge_type_id", neighborhood.edge_type_id),
                 statement_id=save("statement_id", neighborhood.statement_id),
                 positive_statement_id=save("positive_statement_id", positive.astype(np.int64)),
+                positive_context_id=save("positive_context_id", contexts[positive].astype(np.int64)),
                 negative=NegativeBatch(
                     subject=save("negative_subject", head),
                     object=save("negative_object", tail),

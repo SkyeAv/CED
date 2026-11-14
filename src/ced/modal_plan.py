@@ -119,9 +119,11 @@ def prepare_run_directory(runtime: RuntimeConfig, dataset: str, mode: str) -> Pa
     return run
 
 
-def dataset_transfer_plan(root: Path, runtime: RuntimeConfig, mode: str) -> TransferPlan:
-    if mode not in {"train", "evaluate"}:
-        raise ValueError("mode must be train or evaluate")
+def dataset_transfer_plan(
+    root: Path, runtime: RuntimeConfig, mode: str, *, extra_shared: dict[str, Path] | None = None
+) -> TransferPlan:
+    if mode not in {"train", "evaluate", "infer"}:
+        raise ValueError("mode must be train, evaluate, or infer")
     manifest = json.loads((root / "manifest.json").read_text())
     validate_checksums(root, manifest["checksums"])
     shared_names: set[str] = set(SHARED_TRAINING_FILES if mode == "train" else SHARED_EVALUATION_FILES)
@@ -145,6 +147,15 @@ def dataset_transfer_plan(root: Path, runtime: RuntimeConfig, mode: str) -> Tran
         path = root / name
         if not path.is_file():
             raise FileNotFoundError(f"required dataset artifact is missing: {name}")
+        shared[name] = path
+    for name, path in (extra_shared or {}).items():
+        relative = Path(name)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError(f"invalid extra shared artifact path: {name}")
+        if not path.is_file():
+            raise FileNotFoundError(f"required inference artifact is missing: {path}")
+        if name in shared:
+            raise ValueError(f"duplicate shared artifact path: {name}")
         shared[name] = path
     shared_bytes = sum(path.stat().st_size for path in shared.values())
     if shared_bytes > runtime.modal.max_shared_bytes:
@@ -430,6 +441,39 @@ def execute_plan(
                 metrics["rows"] += adopted
                 metrics["parts"] += 1
                 metrics["dimension"] = dimension
+            return metrics
+        if plan.mode == "infer":
+            from ced.model.inference import CHECKSUMMED_INFERENCE_OUTPUTS, INFERENCE_OUTPUTS
+
+            started = time.perf_counter()
+            remote = "outputs/infer"
+            result = _retry(
+                runtime,
+                lambda: runner.call(
+                    "infer",
+                    {
+                        "root": "/data/dataset",
+                        "output_prefix": f"/data/{remote}",
+                        "seed": seed,
+                        "checkpoint_path": "/scratch/checkpoint.pt",
+                        **(payload_overrides or {}),
+                    },
+                ),
+            )
+            checksums = result.get("checksums", {})
+            if set(checksums) != set(CHECKSUMMED_INFERENCE_OUTPUTS):
+                raise ValueError("inference checksum manifest does not match declared outputs")
+            download_outputs(volume, runtime, remote, run_root, INFERENCE_OUTPUTS)
+            validate_checksums(run_root, checksums)
+            stats = json.loads((run_root / "inference-stats.json").read_text())
+            stats["local_download_seconds"] = max(
+                0.0, time.perf_counter() - started - float(stats["remote_wall_seconds"])
+            )
+            stats["local_wall_seconds"] = time.perf_counter() - started
+            stats["downloaded_bytes"] = sum((run_root / name).stat().st_size for name in INFERENCE_OUTPUTS)
+            stats["artifact_sha256"] = checksums
+            atomic_write_json(run_root / "inference-stats.json", stats)
+            metrics.update(result)
             return metrics
         if plan.mode == "evaluate":
             remote = "outputs/evaluate"

@@ -467,7 +467,7 @@ def test_transfer_plan_rejects_unknown_mode_and_missing_shared_files(tmp_path: P
     root = tmp_path / "dataset"
     root.mkdir()
     (root / "manifest.json").write_text(json.dumps({"checksums": {}}))
-    with pytest.raises(ValueError, match="mode must be train or evaluate"):
+    with pytest.raises(ValueError, match="mode must be train, evaluate, or infer"):
         dataset_transfer_plan(root, runtime(tmp_path), "finetune")
     with pytest.raises(FileNotFoundError, match="required dataset artifact is missing"):
         dataset_transfer_plan(root, runtime(tmp_path), "evaluate")
