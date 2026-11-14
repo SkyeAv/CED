@@ -85,22 +85,47 @@ class ModalFunctionRunner(FunctionRunner):
         yield from self.functions[function].remote_gen(payload, self.volume)
 
 
+# Container-side runtime requirements, derived from the modules the serialized functions
+# import (`ced.model.*`, `ced.config.models`) rather than from the whole pyproject.
+#
+# Why: installing the full dependency set made every GPU stage die with ImageBuildError.
+# `tablassert==22.3.0` publishes no cp313 wheel, so pip fell back to a maturin/Rust build
+# that fails inside the CUDA runtime image, and no container imports it anyway: `ced.preflight`
+# imports tablassert lazily inside `require_fullmap`, which only ever runs on wenceslaus.
+# `tests/test_modal_image_contract.py` re-derives the import graph and fails on drift.
+CONTAINER_REQUIREMENTS: tuple[str, ...] = (
+    "duckdb>=1.4,<2",
+    "numpy>=2.2",
+    "pyarrow>=21",
+    "pydantic>=2.12,<3",
+    "pyyaml>=6.0.2",
+    "safetensors>=0.8",
+    "zstandard>=0.23",
+)
+# Extra requirements for the text-encoding image. `hf-transfer` is mandatory there because
+# the image sets HF_HUB_ENABLE_HF_TRANSFER=1, which the hub raises on when it is missing.
+TEXT_REQUIREMENTS: tuple[str, ...] = (
+    "hf-transfer>=0.1.9",
+    "huggingface-hub>=0.36,<2",
+    "sentence-transformers>=6.1,<7",
+    "transformers>=5.18,<6",
+)
+
+
 def build_image(runtime: RuntimeConfig, *, text: bool = False) -> Any:
+    # Every install runs before the source copy so editing `src` reuses the cached dependency
+    # layers instead of reinstalling torch and the encoders on each run.
     image = (
         modal.Image.from_registry(runtime.modal.base_image, add_python=runtime.modal.python_version)
         .pip_install("uv")
         .pip_install("torch>=2.6", index_url=runtime.modal.torch_index_url)
-        .add_local_file("pyproject.toml", "/ced/pyproject.toml", copy=True)
-        .add_local_file("README.md", "/ced/README.md", copy=True)
-        .add_local_dir("src", "/ced/src", copy=True)
-        .pip_install_from_pyproject("pyproject.toml")
-        .env({"PYTHONPATH": "/ced/src", "PYTHONUTF8": "1"})
+        .pip_install(*CONTAINER_REQUIREMENTS)
     )
     if text:
-        image = image.pip_install("sentence-transformers>=6.1,<7", "transformers>=5.18,<6").env(
+        image = image.pip_install(*TEXT_REQUIREMENTS).env(
             {"HF_HOME": "/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "TOKENIZERS_PARALLELISM": "false"}
         )
-    return image
+    return image.add_local_dir("src", "/ced/src", copy=True).env({"PYTHONPATH": "/ced/src", "PYTHONUTF8": "1"})
 
 
 def create_app(
