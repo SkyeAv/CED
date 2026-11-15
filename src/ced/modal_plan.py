@@ -494,7 +494,9 @@ def execute_plan(
                     },
                 ),
             )
-            download_outputs(volume, runtime, remote, run_root, ["metrics.json"])
+            from ced.model.clinical_metrics import STATEMENT_RANKS_NAME
+
+            download_outputs(volume, runtime, remote, run_root, ["metrics.json", STATEMENT_RANKS_NAME])
             metrics.update(result)
             return metrics
         total = sum(len(group.indices) for group in plan.groups)

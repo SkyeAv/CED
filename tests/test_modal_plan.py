@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from datetime import UTC, datetime
@@ -22,7 +23,20 @@ from ced.modal_plan import (
     execute_plan,
     prepare_run_directory,
 )
+from ced.model.clinical_metrics import STATEMENT_RANKS_NAME, read_statement_ranks, write_statement_ranks
 from ced.model.training import train_batches
+
+
+def _rank_sidecar_bytes() -> bytes:
+    """A real statement-rank sidecar, so the fake volume mirrors what the container writes.
+
+    Built through the production writer instead of hand-rolled pyarrow calls: the sidecar's column
+    names and dtypes have exactly one owner and this test must not fork them.
+    """
+    with tempfile.TemporaryDirectory() as staging:
+        path = Path(staging) / STATEMENT_RANKS_NAME
+        write_statement_ranks(path, {"positions": [0, 1], "tail_ranks": [1, 4], "head_ranks": [2, 7]})
+        return path.read_bytes()
 
 
 class FakeVolume:
@@ -92,6 +106,9 @@ class FakeRunner:
             f"{hashlib.sha256(checkpoint).hexdigest()}  checkpoint.pt\n".encode()
         )
         self.volume.files[f"{prefix}/checkpoint.json"] = json.dumps(metadata).encode()
+        if function == "evaluate":
+            # The evaluate plan downloads the rank sidecar beside metrics.json.
+            self.volume.files[f"{prefix}/{STATEMENT_RANKS_NAME}"] = _rank_sidecar_bytes()
         return metrics
 
 
@@ -606,6 +623,11 @@ def test_execute_plan_evaluates_without_group_rotation(tmp_path: Path, synthetic
     assert payload["checkpoint_path"] == "/scratch/checkpoint.pt"
     assert metrics["mode"] == "evaluate"
     assert json.loads((run_root / "metrics.json").read_text())  # downloaded into the run directory
+    assert read_statement_ranks(run_root / STATEMENT_RANKS_NAME) == {
+        "positions": [0, 1],
+        "tail_ranks": [1, 4],
+        "head_ranks": [2, 7],
+    }
 
 
 def test_retry_does_not_swallow_persistent_failures(tmp_path: Path) -> None:

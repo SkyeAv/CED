@@ -202,9 +202,11 @@ def create_app(
 
     @app.function(**common)
     def evaluate(payload: dict[str, Any], volume: Any) -> dict[str, Any]:
+        from ced.model.clinical_metrics import STATEMENT_RANKS_NAME
         from ced.model.evaluation import evaluate_dataset
 
         root = _prepare(payload, volume)
+        output = Path(payload["output_prefix"])
         report = evaluate_dataset(
             root,
             split=payload.get("split", "test"),
@@ -212,8 +214,10 @@ def create_app(
             seed=payload.get("seed", 20261110),
             device=payload.get("device", "cuda"),
             ranking=payload.get("ranking", "exact"),
+            # Per-statement ranks return as a sidecar table so clinical-group, per-family and
+            # family-size-weighted summaries stay CPU recomputations instead of extra paid runs.
+            rank_export_path=output / STATEMENT_RANKS_NAME,
         )
-        output = Path(payload["output_prefix"])
         atomic_write_json(output / "metrics.json", report)
         volume.commit()
         return report
@@ -431,7 +435,17 @@ def evaluate_remote(
     # The plan downloads container metrics into `metrics.json`, so capture the training record
     # first and let the split-scoped writer restore it: validation metrics must survive a later
     # test evaluation for candidate selection and the final report.
+    from ced.model.clinical_groups import build_clinical_group_index, load_clinical_group_index
+    from ced.model.clinical_metrics import STATEMENT_RANKS_NAME, clinical_group_metrics, read_statement_ranks
     from ced.model.evaluation import preserve_training_metrics, write_evaluation_report
+
+    # Derive the clinical sidecar before paying: a dataset whose per-statement group membership
+    # cannot be reproduced must fail on CPU, not after GPU time is billed. It lives outside the
+    # checksummed dataset directory, so neither dataset identity nor encoded features change.
+    derived = runtime.artifact_path("derived", config["dataset"])
+    has_clinical = bool(json.loads((root / "manifest.json").read_text()).get("clinical_groups"))
+    if has_clinical:
+        build_clinical_group_index(root, derived)
 
     preserved = preserve_training_metrics(run_root)
     confirm_paid(plan, runtime, assume_yes=assume_yes)
@@ -452,6 +466,15 @@ def evaluate_remote(
                 payload_overrides={"split": split, "ranking": ranking},
             )
     report = json.loads((run_root / "metrics.json").read_text())
+    if has_clinical:
+        group_index, descriptor = load_clinical_group_index(derived)
+        report["clinical_groups"] = clinical_group_metrics(
+            read_statement_ranks(run_root / STATEMENT_RANKS_NAME),
+            group_index,
+            [group.id for group in descriptor.groups],
+        )
+    else:
+        report["clinical_groups"] = {"skipped": "dataset declares no clinical groups"}
     write_evaluation_report(run_root, report, split=split, ranking=ranking, training_metrics=preserved)
     return run_root
 

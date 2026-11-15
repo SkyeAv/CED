@@ -153,6 +153,7 @@ def evaluate_dataset(
     device: Device = "auto",
     ranking: Ranking = "exact",
     sampled_candidates: int = 1000,
+    rank_export_path: Path | None = None,
 ) -> dict[str, object]:
     if split not in {"validation", "test"}:
         raise ValueError("evaluation split must be validation or test")
@@ -275,6 +276,22 @@ def evaluate_dataset(
     }
     if ranking == "sampled":
         report["sampled_candidates"] = sampled_candidates
+    if rank_export_path is not None:
+        # One row per evaluated statement, written as a typed sidecar instead of embedded in the
+        # report. Positions index the dataset's statement order, the same order the derived
+        # clinical group index uses, so every later grouping - per clinical group, per family,
+        # family-size-weighted means, sensitivity analyses - becomes a CPU recomputation instead
+        # of another paid GPU evaluation. Imported lazily because this runs inside the GPU image.
+        from ced.model.clinical_metrics import write_statement_ranks
+
+        write_statement_ranks(
+            rank_export_path,
+            {
+                "positions": targets.tolist(),
+                "tail_ranks": [pair[0] for pair in rank_pairs if pair is not None],
+                "head_ranks": [pair[1] for pair in rank_pairs if pair is not None],
+            },
+        )
     for name, values in sorted(groups.items()):
         values_tensor = torch.tensor(values, dtype=torch.float64)
         report[name] = {
