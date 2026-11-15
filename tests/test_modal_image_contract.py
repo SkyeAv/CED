@@ -177,6 +177,18 @@ def test_container_requirements_are_all_reachable_from_the_container_graph() -> 
     }
 
 
+def test_text_extras_cover_backends_that_ced_never_imports() -> None:
+    """Reachability cannot see runtime backends, so they are pinned explicitly.
+
+    `google/embeddinggemma-2` is multimodal: transformers resolves an image processor at load
+    time and raises ValueError without the pil backend. That cost a paid GPU run to discover,
+    because no CED module imports pillow and the CPU gate never loads a model.
+    """
+    names = {re.split(r"[<>=!~\\[; ]", requirement, maxsplit=1)[0].lower() for requirement in TEXT_REQUIREMENTS}
+
+    assert {"hf-transfer", "huggingface-hub", "pillow"} <= names
+
+
 def test_requirements_use_the_same_bounds_as_the_project() -> None:
     """Container and client must resolve the same versions, or artifacts differ by build host."""
     pyproject = (SRC.parent / "pyproject.toml").read_text()

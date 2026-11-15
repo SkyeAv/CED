@@ -104,9 +104,12 @@ CONTAINER_REQUIREMENTS: tuple[str, ...] = (
 )
 # Extra requirements for the text-encoding image. `hf-transfer` is mandatory there because
 # the image sets HF_HUB_ENABLE_HF_TRANSFER=1, which the hub raises on when it is missing.
+# `pillow` is not imported by CED code: `google/embeddinggemma-2` is multimodal, so
+# transformers resolves an image processor at load time and fails without the pil backend.
 TEXT_REQUIREMENTS: tuple[str, ...] = (
     "hf-transfer>=0.1.9",
     "huggingface-hub>=0.36,<2",
+    "pillow>=11",
     "sentence-transformers>=6.1,<7",
     "transformers>=5.18,<6",
 )
@@ -115,10 +118,15 @@ TEXT_REQUIREMENTS: tuple[str, ...] = (
 def build_image(runtime: RuntimeConfig, *, text: bool = False) -> Any:
     # Every install runs before the source copy so editing `src` reuses the cached dependency
     # layers instead of reinstalling torch and the encoders on each run.
+    #
+    # torch and torchvision must resolve from the same CUDA index or pip pairs a cu124 torch with
+    # a CPU torchvision. torchvision is never imported by CED code: `google/embeddinggemma-2` is
+    # multimodal, so its processor chain raises ImportError without it. A CPU pre-flight caught
+    # that, after pillow alone proved insufficient, instead of billing another GPU run.
     image = (
         modal.Image.from_registry(runtime.modal.base_image, add_python=runtime.modal.python_version)
         .pip_install("uv")
-        .pip_install("torch>=2.6", index_url=runtime.modal.torch_index_url)
+        .pip_install("torch>=2.6", "torchvision>=0.21", index_url=runtime.modal.torch_index_url)
         .pip_install(*CONTAINER_REQUIREMENTS)
     )
     if text:
@@ -420,6 +428,12 @@ def evaluate_remote(
         raise FileNotFoundError(f"run checkpoint is missing: {checkpoint}")
     root = runtime.artifact_path("datasets", config["dataset"])
     plan = dataset_transfer_plan(root, runtime, "evaluate")
+    # The plan downloads container metrics into `metrics.json`, so capture the training record
+    # first and let the split-scoped writer restore it: validation metrics must survive a later
+    # test evaluation for candidate selection and the final report.
+    from ced.model.evaluation import preserve_training_metrics, write_evaluation_report
+
+    preserved = preserve_training_metrics(run_root)
     confirm_paid(plan, runtime, assume_yes=assume_yes)
     with (
         paid_run(runtime, plan, gpu=runtime.modal.gpu, run_id=run_root.name),
@@ -438,8 +452,7 @@ def evaluate_remote(
                 payload_overrides={"split": split, "ranking": ranking},
             )
     report = json.loads((run_root / "metrics.json").read_text())
-    report.update({"split": split, "ranking": ranking})
-    atomic_write_json(run_root / "evaluation.json", report)
+    write_evaluation_report(run_root, report, split=split, ranking=ranking, training_metrics=preserved)
     return run_root
 
 

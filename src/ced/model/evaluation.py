@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
@@ -8,6 +9,7 @@ import numpy as np
 import pyarrow.parquet as pq
 import torch  # pyright: ignore[reportMissingImports]
 
+from ced.acquisition.base import atomic_write_json
 from ced.model.negatives import TypedPools, typed_pools
 from ced.model.schemas import TensorRef
 from ced.model.training import Device, RelationalAutoencoder, build_model, persisted_edge_type_count, resolve_device
@@ -281,3 +283,38 @@ def evaluate_dataset(
             "hits": {f"hits@{k}": float((values_tensor <= k).float().mean()) for k in hits},
         }
     return report
+
+
+def preserve_training_metrics(run_root: Path) -> dict[str, object] | None:
+    """Snapshot the training-owned ``metrics.json`` before an evaluation overwrites it.
+
+    Why: the transfer plan always downloads a container's metrics into ``metrics.json``, so
+    running an evaluation silently replaces the training record. Candidate selection needs
+    validation metrics to survive a later test run, and the final report needs both splits per
+    run, so the training document is captured first and restored afterwards.
+    """
+    path = run_root / "metrics.json"
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
+def write_evaluation_report(
+    run_root: Path,
+    report: Mapping[str, object],
+    *,
+    split: str,
+    ranking: str,
+    training_metrics: Mapping[str, object] | None = None,
+) -> Path:
+    """Persist one evaluation as ``evaluation-<split>-<ranking>.json``.
+
+    Split-scoped names keep a validation and a test evaluation side by side instead of clobbering
+    each other, and restoring ``metrics.json`` keeps that file meaning exactly one thing: this
+    run's training record.
+    """
+    document = dict(report)
+    document.update({"split": split, "ranking": ranking})
+    path = run_root / f"evaluation-{split}-{ranking}.json"
+    atomic_write_json(path, document)
+    if training_metrics is not None:
+        atomic_write_json(run_root / "metrics.json", dict(training_metrics))
+    return path
