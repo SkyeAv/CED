@@ -133,8 +133,7 @@ class SemanticFeatureProvider(nn.Module):
 
     text_owners: torch.Tensor
     text_roles: torch.Tensor
-    text_parts: torch.Tensor
-    text_offsets: torch.Tensor
+    text_rows: torch.Tensor
     prefix_ids: torch.Tensor
     category_ids: torch.Tensor
     category_indptr: torch.Tensor
@@ -178,17 +177,23 @@ class SemanticFeatureProvider(nn.Module):
         if rows.size and (part_ids.min() < 0 or part_ids.max() >= len(self.store.parts)):
             raise ValueError("dense text index references a missing cache part")
         offsets = rows - np.asarray(starts, dtype=np.int64)[part_ids] if rows.size else rows
+        # Collapse (part, offset) into one global row index so lookups index a single resident
+        # matrix. Caching one part at a time cannot work at production scale: cache rows are
+        # ordered by text sha256, so a 4096-node batch scatters across every part and would
+        # re-read the whole store on each of the three per-batch gathers.
+        part_starts = np.concatenate(([0], np.cumsum([part.shape[0] for part in self.store.parts])))
+        text_rows = (part_starts[part_ids] + offsets) if rows.size else np.zeros(0, dtype=np.int64)
+        total_rows = int(part_starts[-1])
+        if text_rows.size and (int(text_rows.min()) < 0 or int(text_rows.max()) >= total_rows):
+            raise ValueError("dense text index references a row outside the cache parts")
         self.register_buffer("text_owners", torch.from_numpy(np.ascontiguousarray(owners)), persistent=False)
         self.register_buffer("text_roles", torch.from_numpy(roles), persistent=False)
-        self.register_buffer("text_parts", torch.from_numpy(np.ascontiguousarray(part_ids)), persistent=False)
-        self.register_buffer("text_offsets", torch.from_numpy(np.ascontiguousarray(offsets)), persistent=False)
+        self.register_buffer("text_rows", torch.from_numpy(np.ascontiguousarray(text_rows)), persistent=False)
         node = self.store.node
         self.register_buffer("prefix_ids", torch.from_numpy(node.prefix_id.load(root)), persistent=False)
         self.register_buffer("category_ids", torch.from_numpy(node.category_id.load(root)), persistent=False)
         self.register_buffer("category_indptr", torch.from_numpy(node.category_indptr.load(root)), persistent=False)
-        self._part_index = -1
-        self._part_vectors: torch.Tensor | None = None
-        self._verified_parts: set[int] = set()
+        self._text_vectors = self._load_resident_text(root)
         self._autoencoder_losses: list[tuple[torch.Tensor, int]] = []
         self._head = TensorRef.model_validate(document["tensors"]["head"])
         self._tail = TensorRef.model_validate(document["tensors"]["tail"])
@@ -209,19 +214,21 @@ class SemanticFeatureProvider(nn.Module):
             self._degree_cache_scope = self.degree_scope
         return self.node_degrees
 
-    def _load_part(self, index: int) -> torch.Tensor:
-        if self._part_index != index or self._part_vectors is None:
-            reference = self.store.parts[index]
-            if index in self._verified_parts:
-                values = read_tensor(
-                    self.root / reference.path, column=reference.column, dtype=reference.dtype, shape=reference.shape
-                )
-            else:
-                values = reference.load(self.root)
-                self._verified_parts.add(index)
-            self._part_vectors = torch.from_numpy(values)
-            self._part_index = index
-        return self._part_vectors
+    def _load_resident_text(self, root: Path) -> torch.Tensor:
+        """Load every dense text part once into a single CPU matrix.
+
+        Deliberately a plain attribute rather than a registered buffer: ``build_model`` calls
+        ``.to(device)``, and a multi-gigabyte frozen lookup table must stay in host memory, with
+        only the gathered rows moved per batch. Verification is not repeated here because
+        ``dataset_transfer_plan`` already validates every dataset checksum before a run starts.
+        """
+        total_rows = sum(part.shape[0] for part in self.store.parts)
+        vectors = torch.empty((total_rows, self.store.dimension), dtype=torch.float32)
+        for part in self.store.parts:
+            block = read_tensor(root / part.path, column=part.column, dtype=part.dtype, shape=part.shape)
+            start = int(part.row_start)
+            vectors[start : start + block.shape[0]] = torch.from_numpy(block)
+        return vectors
 
     def _mean_text(self, owner_ids: torch.Tensor, role: int) -> torch.Tensor:
         owner_ids = owner_ids.contiguous()
@@ -235,14 +242,7 @@ class SemanticFeatureProvider(nn.Module):
             selected = selected[matching]
             positions = positions[matching]
             if selected.numel():
-                part_ids = self.text_parts[selected]
-                offsets = self.text_offsets[selected]
-                vectors = means.new_zeros((len(selected), self.store.dimension))
-                for part_index in torch.unique(part_ids).tolist():
-                    mask = part_ids == part_index
-                    part = self._load_part(part_index)
-                    values = part[offsets[mask].cpu()].to(unique.device)
-                    vectors[mask] = values
+                vectors = self._text_vectors[self.text_rows[selected]].to(unique.device)
                 means.index_add_(0, positions, vectors)
                 counts = torch.bincount(positions, minlength=len(unique)).clamp_min(1).unsqueeze(-1)
                 means = means / counts
