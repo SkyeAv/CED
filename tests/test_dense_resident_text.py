@@ -22,6 +22,7 @@ from ced.model import dense_features
 from ced.model.dense_features import SemanticFeatureProvider
 from ced.model.schemas import DenseFeatureStore, DensePartRef, FileArtifact, NodeSemanticArtifacts, TensorRef
 from ced.model.tensors import write_tensor
+from ced.model.training import resolve_text_store
 
 DIMENSION = 4
 NODE_COUNT = 3
@@ -202,3 +203,138 @@ def test_index_row_beyond_the_parts_is_rejected(tmp_path: Path, monkeypatch: pyt
     }
     with pytest.raises(ValueError, match="outside the cache parts"):
         SemanticFeatureProvider(document, root, 20261110)
+
+
+def test_text_store_placement_resolution() -> None:
+    """Placement names map to explicit dtype/device pairs, and never silently fall back."""
+    assert resolve_text_store("host_fp32", torch.device("cuda")) == (torch.float32, torch.device("cpu"))
+    assert resolve_text_store("host_fp16", torch.device("cuda")) == (torch.float16, torch.device("cpu"))
+    assert resolve_text_store("device_fp16", torch.device("cuda")) == (torch.float16, torch.device("cuda"))
+
+
+def test_device_placement_requires_a_cuda_device() -> None:
+    """Half precision on the accelerator is meaningless without one, so refuse instead of degrading."""
+    with pytest.raises(ValueError, match="requires a CUDA device"):
+        resolve_text_store("device_fp16", torch.device("cpu"))
+
+
+def test_unsupported_placement_is_rejected() -> None:
+    with pytest.raises(ValueError, match="unsupported text store placement"):
+        resolve_text_store("device_fp8", torch.device("cuda"))  # type: ignore[arg-type]
+
+
+def test_half_precision_store_keeps_means(tmp_path: Path) -> None:
+    """An fp16 store rounds only the stored vectors; the reduction still runs in float32.
+
+    Why: ``device_fp16`` halves the memory the resident matrix needs so the whole store fits in a
+    16 GB P100, which is what makes the on-device gather affordable. If the means drifted with the
+    storage dtype the speedup would not be usable.
+    """
+    root = tmp_path / "dataset"
+    root.mkdir()
+    store = write_store(root)
+    document = {
+        "entities": NODE_COUNT,
+        "relations": 2,
+        "features": {"dense": store.model_dump(mode="json")},
+        "tensors": {
+            "head": _int_ref(root, "head.safetensors", np.array([0, 1], dtype=np.int64)),
+            "tail": _int_ref(root, "tail.safetensors", np.array([1, 2], dtype=np.int64)),
+            "split": _int_ref(root, "split.safetensors", np.array([0, 0], dtype=np.int8)),
+        },
+    }
+    atomic_write_json(root / "manifest.json", document)
+
+    wide = SemanticFeatureProvider(document, root, 20261110)
+    assert wide._text_vectors.dtype is torch.float32
+    assert wide._text_vectors.device.type == "cpu"
+
+    narrow = SemanticFeatureProvider(document, root, 20261110, text_dtype=torch.float16)
+    assert narrow._text_vectors.dtype is torch.float16
+
+    owners = torch.tensor([0, 1, 2])
+    exact = wide._mean_text(owners, 0)
+    rounded = narrow._mean_text(owners, 0)
+    assert rounded.dtype is torch.float32
+    # Fixture values are small integers, exactly representable in float16, so the means must match
+    # bit for bit rather than merely approximately.
+    assert torch.equal(exact, rounded)
+
+
+def test_host_store_keeps_a_host_row_mirror(tmp_path: Path) -> None:
+    """A host-resident store keeps host-side rows; a device store does not duplicate them."""
+    root = tmp_path / "dataset"
+    root.mkdir()
+    store = write_store(root)
+    document = {
+        "entities": NODE_COUNT,
+        "relations": 2,
+        "features": {"dense": store.model_dump(mode="json")},
+        "tensors": {
+            "head": _int_ref(root, "head.safetensors", np.array([0, 1], dtype=np.int64)),
+            "tail": _int_ref(root, "tail.safetensors", np.array([1, 2], dtype=np.int64)),
+            "split": _int_ref(root, "split.safetensors", np.array([0, 0], dtype=np.int8)),
+        },
+    }
+    atomic_write_json(root / "manifest.json", document)
+
+    host = SemanticFeatureProvider(document, root, 20261110, text_dtype=torch.float16)
+    assert host._text_rows_host is not None
+    assert host._text_rows_host.device.type == "cpu"
+    assert torch.equal(host._text_rows_host, host.text_rows)
+
+    device = SemanticFeatureProvider(document, root, 20261110, text_device="meta")
+    assert device._text_rows_host is None
+    assert device._text_vectors.device.type == "meta"
+
+
+def test_host_store_gathers_with_device_side_indices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Gathering from a host store must work when the index buffers report another device.
+
+    Why: ``text_rows`` is a registered buffer, so ``build_model(...).to(device)`` relocates it to
+    the accelerator while ``_text_vectors`` deliberately stays in host memory. Indexing a CPU tensor
+    with device-side indices raises ``indices should be either on cpu or on the same device as the
+    indexed tensor``, which made every host_fp32/host_fp16 GPU run fail on its first batch.
+
+    A stand-in device models that split on a CPU-only test host: the registered buffer reports the
+    stand-in, the store and its row mirror stay real, so the gather path is exercised end to end.
+    """
+    root = tmp_path / "dataset"
+    root.mkdir()
+    store = write_store(root)
+    document = {
+        "entities": NODE_COUNT,
+        "relations": 2,
+        "features": {"dense": store.model_dump(mode="json")},
+        "tensors": {
+            "head": _int_ref(root, "head.safetensors", np.array([0, 1], dtype=np.int64)),
+            "tail": _int_ref(root, "tail.safetensors", np.array([1, 2], dtype=np.int64)),
+            "split": _int_ref(root, "split.safetensors", np.array([0, 0], dtype=np.int8)),
+        },
+    }
+    atomic_write_json(root / "manifest.json", document)
+    provider = SemanticFeatureProvider(document, root, 20261110)
+    reference = provider._mean_text(torch.tensor([0, 1, 2]), 0).clone()
+
+    monkeypatch.setitem(provider._buffers, "text_rows", _DeviceStandIn(provider.text_rows))
+    assert provider._text_vectors.device.type == "cpu"
+    assert provider.text_rows.device.type == "cuda"
+    assert torch.equal(provider._mean_text(torch.tensor([0, 1, 2]), 0), reference)
+
+
+class _DeviceStandIn:
+    """Reports a non-CPU device while still holding real, indexable CPU data.
+
+    Swapped into ``_buffers`` directly because ``nn.Module.__getattr__`` resolves buffers before
+    class attributes, so a class-level patch would be shadowed by the real buffer.
+    """
+
+    def __init__(self, tensor: torch.Tensor) -> None:
+        self._tensor = tensor
+        self.device = torch.device("cuda")
+
+    def __getitem__(self, item: object) -> torch.Tensor:
+        return self._tensor[item]  # type: ignore[index]
+
+    def to(self, *args: object, **kwargs: object) -> torch.Tensor:
+        return self._tensor.to(*args, **kwargs)  # type: ignore[arg-type]

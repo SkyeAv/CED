@@ -19,9 +19,11 @@ def _ranges(sorted_owner: torch.Tensor, owners: torch.Tensor) -> torch.Tensor:
     lengths = right - left
     total = int(lengths.sum())
     if total == 0:
-        return torch.empty(0, dtype=torch.long)
+        return torch.empty(0, dtype=torch.long, device=owners.device)
     repeated_left = torch.repeat_interleave(left, lengths)
-    offsets = torch.arange(total) - torch.repeat_interleave(torch.cumsum(lengths, 0) - lengths, lengths)
+    offsets = torch.arange(total, device=lengths.device) - torch.repeat_interleave(
+        torch.cumsum(lengths, 0) - lengths, lengths
+    )
     return repeated_left + offsets
 
 
@@ -45,7 +47,7 @@ class FeatureIndex:
 
     def categorical_rows(self, owners: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         if not self.categorical or owners.numel() == 0:
-            empty = torch.empty(0, dtype=torch.long)
+            empty = torch.empty(0, dtype=torch.long, device=owners.device)
             return empty, empty.clone(), empty.clone()
         rows = _ranges(self.cat_owner, owners)
         return rows, self.cat_field[rows], self.cat_value[rows]
@@ -58,7 +60,7 @@ class FeatureIndex:
         per-row vectors back onto per-owner slots with one ``index_add_``.
         """
         if not self.categorical or owners.numel() == 0:
-            return torch.empty(0, dtype=torch.long)
+            return torch.empty(0, dtype=torch.long, device=owners.device)
         counts = torch.searchsorted(self.cat_owner, owners, right=True) - torch.searchsorted(
             self.cat_owner, owners, right=False
         )
@@ -66,8 +68,13 @@ class FeatureIndex:
 
     def numeric_rows(self, owners: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         if not self.numeric or owners.numel() == 0:
-            empty = torch.empty(0, dtype=torch.long)
-            return empty, empty.clone(), torch.empty(0), torch.empty(0, dtype=torch.bool)
+            empty = torch.empty(0, dtype=torch.long, device=owners.device)
+            return (
+                empty,
+                empty.clone(),
+                torch.empty(0, device=owners.device),
+                torch.empty(0, dtype=torch.bool, device=owners.device),
+            )
         rows = _ranges(self.num_owner, owners)
         return rows, self.num_field[rows], self.num_value[rows], self.num_valid[rows]
 
