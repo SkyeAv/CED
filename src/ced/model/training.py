@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -141,13 +142,43 @@ def _load(reference: TensorRef | dict[str, Any], root: Path, device: torch.devic
     return torch.from_numpy(ref.load(root).copy()).to(device)
 
 
+TextStore = Literal["host_fp32", "device_fp16", "host_fp16"]
+
+
 def resolve_device(device: Device) -> torch.device:
     if device == "auto":
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")
     return torch.device(device)
 
 
-def build_model(document: dict[str, Any], root: Path, edge_type_count: int, seed: int) -> RelationalAutoencoder:
+def resolve_text_store(text_store: TextStore, device: torch.device) -> tuple[torch.dtype, torch.device]:
+    """Resolve where the frozen dense text matrix lives and at what precision.
+
+    ``host_fp32`` is the portable default: a multi-gigabyte lookup table in host memory with only
+    the gathered rows moved per batch. ``device_fp16`` keeps the whole store in accelerator memory,
+    which measured 4 ms per batch against 329 ms for the same gather from host memory. It requires
+    roughly half the store's float32 size in free VRAM, so it is opt-in rather than automatic.
+    """
+    if text_store == "host_fp32":
+        return torch.float32, torch.device("cpu")
+    if text_store == "host_fp16":
+        return torch.float16, torch.device("cpu")
+    if text_store == "device_fp16":
+        if device.type != "cuda":
+            raise ValueError("text store placement device_fp16 requires a CUDA device")
+        return torch.float16, device
+    raise ValueError(f"unsupported text store placement: {text_store}")
+
+
+def build_model(
+    document: dict[str, Any],
+    root: Path,
+    edge_type_count: int,
+    seed: int,
+    *,
+    text_dtype: torch.dtype | None = None,
+    text_device: torch.device | str | None = None,
+) -> RelationalAutoencoder:
     relation_count = document["relations"]
     counts, numeric = load_feature_metadata(root)
     torch.manual_seed(seed)
@@ -169,7 +200,9 @@ def build_model(document: dict[str, Any], root: Path, edge_type_count: int, seed
     if dense is not None:
         if dense.get("schema_version") != 1:
             raise ValueError("legacy dense features require re-running ced encode-text")
-        features = SemanticFeatureProvider(document, root, seed, fallback=features)
+        features = SemanticFeatureProvider(
+            document, root, seed, fallback=features, text_dtype=text_dtype, text_device=text_device
+        )
     if document.get("publications"):
         publication_store = PublicationFeatureStore.model_validate(document["publications"])
         if publication_store.statements != document["statements"]:
@@ -402,7 +435,13 @@ def train_step(
         reconstruction = model.features.reconstruction_loss(relations, positive)
         if reconstruction is not None:
             loss = loss + attribute_weight * reconstruction
-        if features is not None:
+        # Skip the auxiliary head entirely at zero weight rather than computing a term that is
+        # multiplied by zero. It is not a rounding shortcut: the categorical heads materialise
+        # logits for the whole category vocabulary across every selected row at once, which measured
+        # 23.49 GiB on one production batch. That fits in host memory but not on a 16 GB
+        # accelerator, so a zero weight that still allocated would make the head impossible to
+        # disable on GPU.
+        if features is not None and auxiliary_weight > 0:
             states, categorical_fields, categorical_targets, numeric_fields, numeric_values, numeric_valid = (
                 _auxiliary_tensors(features, state, global_nodes, positive)
             )
@@ -418,7 +457,13 @@ def train_step(
             )
     optimizer.zero_grad(set_to_none=True)
     loss.backward()
-    torch.nn.utils.clip_grad_norm_(model.parameters(), 10)
+    # Clip only what the optimizer manages, not ``model.parameters()``. The two norms are
+    # identical -- ``clip_grad_norm_`` skips parameters whose ``grad is None``, and the optimizer
+    # never updates them -- but the iteration cost is not: the auxiliary attribute decoder holds one
+    # ``nn.Linear`` per categorical field, so ``model.parameters()`` yields 543,248 tensors against
+    # 4,230 trainable ones. Measured on a production batch, clipping all of them cost 1.126 s versus
+    # 0.013 s for the managed set, which was 45% of total step time.
+    torch.nn.utils.clip_grad_norm_([p for group in optimizer.param_groups for p in group["params"]], 10)
     optimizer.step()
     return float(loss.detach())
 
@@ -451,10 +496,12 @@ def train_batches(
     start_cursor: int = 0,
     global_cursor: int | None = None,
     max_batches: int | None = None,
+    checkpoint_every: int | None = None,
     auxiliary_weight: float = 0.1,
     attribute_weight: float = 0.1,
     edge_type_count: int | None = None,
     max_memory_reductions: int = 4,
+    text_store: TextStore = "host_fp32",
 ) -> dict[str, Any]:
     document = json.loads((root / "manifest.json").read_text())
     examples = [TrainingExample.model_validate(item) for item in document["batches"]]
@@ -465,12 +512,29 @@ def train_batches(
     if edge_type_count is not None and edge_type_count != persisted_count:
         raise ValueError(f"planned edge type count {edge_type_count} differs from persisted count {persisted_count}")
     edge_type_count = persisted_count
-    model = build_model(document, root, edge_type_count, seed).to(resolved_device)
+    text_dtype, text_device = resolve_text_store(text_store, resolved_device)
+    model = build_model(document, root, edge_type_count, seed, text_dtype=text_dtype, text_device=text_device)
+    # At zero auxiliary weight the attribute decoder is dead weight: train_step skips
+    # _auxiliary_tensors, so its parameters receive no gradient and AdamW never updates them. It
+    # holds 231M of the model's 234M parameters, so it must never be sent to the accelerator at all.
+    # Moving the whole model and then moving it back still counts toward peak VRAM, because
+    # max_memory_allocated records the high-water mark: measured 15,917 MiB transient versus
+    # 14,415 MiB steady on a 16,384 MiB P100, which is the margin that decides whether an unusually
+    # large batch survives. Place every submodule except the attribute decoder instead.
+    keep_on_host = auxiliary_weight == 0
+    for name, child in model.named_children():
+        if not (keep_on_host and name == "attributes"):
+            child.to(resolved_device)
+    trainable = [
+        parameter
+        for name, parameter in model.named_parameters()
+        if parameter.requires_grad and not (keep_on_host and name.startswith("attributes."))
+    ]
     # fused AdamW is a CUDA-only kernel choice; the CPU path stays bitwise unchanged.
     optimizer = (
-        torch.optim.AdamW(model.parameters(), lr=learning_rate, fused=True)
+        torch.optim.AdamW(trainable, lr=learning_rate, fused=True)
         if resolved_device.type == "cuda"
-        else torch.optim.AdamW(model.parameters(), lr=learning_rate)
+        else torch.optim.AdamW(trainable, lr=learning_rate)
     )
     identity = config_hash(
         document,
@@ -485,6 +549,11 @@ def train_batches(
     total = 0.0
     trained = 0
     reductions = 0
+    # Training time only. Callers that divide wall clock by batch count report a per-batch cost
+    # inflated by model construction and store loading, which measured 275 s against 45 s of actual
+    # training on a 40-batch run -- a 7x overstatement that would corrupt any throughput claim.
+    # Initialised before the restore so a resumed run can carry the prior value forward.
+    train_seconds = 0.0
     start_epoch = requested_start_epoch
     start_cursor = 0
     restored: dict[str, Any] | None = None
@@ -499,6 +568,9 @@ def train_batches(
         total = float(metrics.get("loss", 0.0)) * float(metrics.get("batches", 0.0))
         trained = int(metrics.get("batches", 0.0))
         reductions = int(metrics.get("reductions", 0.0))
+        # Carry prior training time forward so ms/batch stays cumulative across a resume, matching
+        # the already-cumulative loss and batch counters.
+        train_seconds = float(metrics.get("train_seconds", 0.0))
         if selected_indices is None:
             start_epoch = int(restored["epoch"])
             start_cursor = int(restored["cursor"])
@@ -514,8 +586,13 @@ def train_batches(
             )
         )
         torch.set_rng_state(restored["rng"]["torch"])
+    # The feature index exists only to feed the auxiliary attribute decoder, so at zero auxiliary
+    # weight it is dead weight on the accelerator: building it cost 24.7 s and roughly 1.1 GiB of
+    # VRAM on a production run that never read it.
     features = (
-        FeatureIndex(root, document).to(resolved_device) if document.get("features", {}).get("categorical") else None
+        FeatureIndex(root, document).to(resolved_device)
+        if auxiliary_weight > 0 and document.get("features", {}).get("categorical")
+        else None
     )
     use_bf16 = resolved_device.type == "cuda" and torch.cuda.get_device_capability(resolved_device)[0] >= 8
     all_indices = list(range(len(examples)))
@@ -523,9 +600,48 @@ def train_batches(
     current_epoch = start_epoch
     current_cursor = start_cursor
     stop = False
+    # Periodic saving is opt-in and restricted to the whole-dataset path. The grouped
+    # ``selected_indices`` path already checkpoints per group and resumes through
+    # ``global_cursor``, so an additional in-group save would desynchronise that accounting.
+    periodic = checkpoint_every if (checkpoint_every and checkpoint_path and selected_indices is None) else None
+    since_save = 0
+
+    def save_now() -> None:
+        """Persist resumable state atomically so an interrupted run loses at most ``periodic`` batches.
+
+        A production epoch is tens of thousands of batches and many hours long, and the only
+        failure modes on a shared workstation -- OOM on an unusually large batch, preemption,
+        reboot -- are all unrecoverable without an intermediate checkpoint.
+        """
+        assert checkpoint_path is not None  # guaranteed by how ``periodic`` is derived
+        numpy_state = np.random.get_state()
+        _save_checkpoint(
+            checkpoint_path,
+            {
+                "state": model.state_dict(),
+                "optimizer": optimizer.state_dict(),
+                "epoch": current_epoch,
+                "cursor": current_cursor,
+                "metrics": {
+                    "loss": total / trained if trained else 0.0,
+                    "batches": float(trained),
+                    "epoch": float(current_epoch),
+                    "cursor": float(current_cursor),
+                    "consumed": float(consumed),
+                    "reductions": float(reductions),
+                },
+                "config_hash": identity,
+                "rng": {
+                    "python": random.getstate(),
+                    "numpy": [numpy_state[0], numpy_state[1].tolist(), *numpy_state[2:]],
+                    "torch": torch.get_rng_state(),
+                },
+                "device": str(resolved_device),
+            },
+        )
 
     def run_indices(indices: Sequence[int]) -> None:
-        nonlocal consumed, current_cursor, stop, total, trained, reductions
+        nonlocal consumed, current_cursor, stop, total, trained, reductions, since_save, train_seconds
         for index in indices:
             if max_batches is not None and consumed >= max_batches:
                 stop = True
@@ -536,6 +652,7 @@ def train_batches(
             if example.split != "train":
                 continue
             reduction = 1
+            batch_started = time.perf_counter()
             while True:
                 try:
                     loss = train_step(
@@ -559,10 +676,16 @@ def train_batches(
                     reduction *= 2
             total += loss
             trained += 1
+            train_seconds += time.perf_counter() - batch_started
             if reduction > 1:
                 # CUDA OOM truncation is invisible in the loss; count the batches
                 # that trained on a thinned graph so runs remain comparable.
                 reductions += 1
+            if periodic is not None:
+                since_save += 1
+                if since_save >= periodic:
+                    save_now()
+                    since_save = 0
 
     if selected_indices is not None:
         if restored:
@@ -593,6 +716,7 @@ def train_batches(
         "cursor": float(current_cursor),
         "consumed": float(consumed),
         "reductions": float(reductions),
+        "train_seconds": train_seconds,
     }
     if checkpoint_path is not None:
         numpy_state = np.random.get_state()

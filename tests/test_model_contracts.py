@@ -999,3 +999,43 @@ def test_dense_cache_parts_must_match_the_encoded_dimension() -> None:
         require_dense_dimension([3, 8], 4)
     with pytest.raises(ValueError, match="width does not match"):
         require_dense_dimension([6], 6)
+
+
+def test_periodic_checkpoint_survives_an_interrupted_epoch(
+    tmp_path: Path, synthetic_dataset: Callable[..., int]
+) -> None:
+    """A long run must be resumable from mid-epoch, not only from its end.
+
+    Why: a production epoch is 66,346 batches and roughly 21 hours, and the realistic failure modes
+    on a shared workstation -- OOM on an unusually large batch, preemption, reboot -- all happen
+    mid-epoch. Saving only at the end turns any of them into a total loss, so ``checkpoint_every``
+    has to persist resumable state (weights, optimizer, cursor, RNG) part way through.
+    """
+    import json
+
+    from ced.model.training import train_batches
+
+    torch = pytest.importorskip("torch")
+    root = tmp_path / "dataset"
+    synthetic_dataset(root, batches=6)
+    checkpoint = tmp_path / "run" / "checkpoint.pt"
+
+    # Bound the run so it stops mid-epoch, exactly where a crash would land.
+    partial = train_batches(
+        root, epochs=1, seed=1, checkpoint_path=checkpoint, device="cpu", max_batches=2, checkpoint_every=1
+    )
+    assert partial["batches"] == 2
+    assert checkpoint.is_file(), "periodic saving must leave a checkpoint behind"
+
+    sidecar = json.loads((checkpoint.parent / "checkpoint.json").read_text())
+    assert sidecar["cursor"] == 2, "cursor must mark the next untrained batch, not the trained count"
+    assert sidecar["config_hash"]
+    assert (checkpoint.parent / "checkpoint.sha256").is_file()
+
+    restored = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    assert set(restored["rng"]) == {"python", "numpy", "torch"}
+
+    # Resuming must continue rather than restart: the cursor is mid-epoch, so the remaining batches
+    # of epoch 0 train and the total covers every batch exactly once.
+    resumed = train_batches(root, epochs=1, seed=1, checkpoint_path=checkpoint, device="cpu")
+    assert resumed["batches"] == 6
