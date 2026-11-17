@@ -162,7 +162,7 @@ def test_default_save_tensor_stays_byte_equal(tmp_path: Path) -> None:
 
 
 def test_batch_identity_separates_compression() -> None:
-    """None and zstd cannot share a dataset id; the topology-v8 label is retained."""
+    """None and zstd cannot share a dataset id; the topology-v9 label is retained."""
     split = SplitSettings(seed=1, negatives=16)
     preprocessing = PreprocessingSettings(isolated_tree_max_nodes=2)
     baseline = dataset_identity("s", split=split, preprocessing=preprocessing, view="full")
