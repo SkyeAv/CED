@@ -208,9 +208,7 @@ class SemanticFeatureProvider(nn.Module):
         # tensor with CUDA indices raises. Keep a host mirror for exactly that case; when the store
         # itself lives on the accelerator the registered buffer is already on the right device and
         # the mirror is dropped rather than wasting host memory.
-        self._text_rows_host = (
-            self.text_rows.detach().to("cpu", copy=True) if self._text_device.type == "cpu" else None
-        )
+        self._text_rows_host = self.text_rows.detach().to("cpu", copy=True) if self._text_device.type == "cpu" else None
         if self._text_device.type != "cpu":
             # The index buffers are registered, so build_model's .to(device) would move them anyway;
             # doing it here keeps them on the store's device when the provider is used standalone.
@@ -252,9 +250,7 @@ class SemanticFeatureProvider(nn.Module):
         every dataset checksum before a run starts.
         """
         total_rows = sum(part.shape[0] for part in self.store.parts)
-        vectors = torch.empty(
-            (total_rows, self.store.dimension), dtype=self._text_dtype, device=self._text_device
-        )
+        vectors = torch.empty((total_rows, self.store.dimension), dtype=self._text_dtype, device=self._text_device)
         for part in self.store.parts:
             block = read_tensor(root / part.path, column=part.column, dtype=part.dtype, shape=part.shape)
             start = int(part.row_start)

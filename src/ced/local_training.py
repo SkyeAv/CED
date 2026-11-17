@@ -51,6 +51,7 @@ DEFAULT_THREADS_PER_RANK = 16
 # minutes, so a crash costs minutes rather than the tens of hours a full epoch takes.
 DEFAULT_CHECKPOINT_EVERY = 500
 
+
 def require_gpu_worker(runtime: RuntimeConfig) -> None:
     """Confirm this is the sanctioned workstation and that an accelerator is actually present.
 
@@ -69,16 +70,19 @@ def require_gpu_worker(runtime: RuntimeConfig) -> None:
     if unsupported:
         raise RuntimeError(f"torch build does not support {sorted(set(unsupported))}; pin a cu126 wheel")
 
+
 def _device_supported() -> bool:
     """Whether the installed torch ships kernels for the local accelerator."""
     major, minor = torch.cuda.get_device_capability()
     return f"sm_{major}{minor}" in torch.cuda.get_arch_list()
+
 
 def distributed_state() -> tuple[int, int, bool]:
     """Rank, world size, and whether a distributed launcher started this process."""
     if "RANK" in os.environ and "WORLD_SIZE" in os.environ:
         return int(os.environ["RANK"]), int(os.environ["WORLD_SIZE"]), True
     return 0, 1, False
+
 
 def local_rank() -> int:
     """GPU index for this process.
@@ -88,6 +92,7 @@ def local_rank() -> int:
     ``CUDA_VISIBLE_DEVICES``, global rank would address a device that does not exist locally.
     """
     return int(os.environ.get("LOCAL_RANK", "0"))
+
 
 def _reduce_gradients(model: torch.nn.Module, world_size: int) -> None:
     """Average every gradient across ranks so all of them apply the same step.
@@ -99,6 +104,7 @@ def _reduce_gradients(model: torch.nn.Module, world_size: int) -> None:
         if parameter.grad is not None:
             dist.all_reduce(parameter.grad, op=dist.ReduceOp.SUM)
             parameter.grad /= world_size
+
 
 def open_train_run(runtime: RuntimeConfig, dataset: str, *, learning_rate: float) -> tuple[Path, dict[str, Any]]:
     """Create the run directory for a dataset and return it with the manifest.
@@ -113,10 +119,9 @@ def open_train_run(runtime: RuntimeConfig, dataset: str, *, learning_rate: float
     """
     root = runtime.artifact_path("datasets", dataset)
     document = json.loads((root / "manifest.json").read_text())
-    run_root = prepare_run_directory(
-        runtime, dataset, "train", dimension=MODEL_DIMENSION, learning_rate=learning_rate
-    )
+    run_root = prepare_run_directory(runtime, dataset, "train", dimension=MODEL_DIMENSION, learning_rate=learning_rate)
     return run_root, document
+
 
 def train_local(
     runtime: RuntimeConfig,
@@ -220,6 +225,7 @@ def train_local(
     )
     return run_root
 
+
 def main(argv: Sequence[str] | None = None) -> None:
     """Command-line entry point for one single-GPU run."""
     import argparse
@@ -264,6 +270,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         checkpoint_every=arguments.checkpoint_every or None,
         run_root=Path(arguments.run_root) if arguments.run_root else None,
     )
+
 
 if __name__ == "__main__":
     main()

@@ -32,9 +32,9 @@ def _int_ref(root: Path, name: str, values: np.ndarray) -> dict[str, object]:
     """Write one int tensor and return its manifest-ready reference."""
     path = root / name
     write_tensor(path, values)
-    return TensorRef(
-        path=name, dtype="int64", shape=list(values.shape), sha256=sha256_file(path)
-    ).model_dump(mode="json")
+    return TensorRef(path=name, dtype="int64", shape=list(values.shape), sha256=sha256_file(path)).model_dump(
+        mode="json"
+    )
 
 
 def write_store(root: Path) -> DenseFeatureStore:
@@ -110,9 +110,7 @@ def write_store(root: Path) -> DenseFeatureStore:
         ),
         parts=parts,
         checksums={
-            str(path.relative_to(root)): sha256_file(path)
-            for path in sorted(artifact.rglob("*"))
-            if path.is_file()
+            str(path.relative_to(root)): sha256_file(path) for path in sorted(artifact.rglob("*")) if path.is_file()
         },
     )
 
