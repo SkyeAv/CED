@@ -20,6 +20,12 @@ def section(path: str) -> dict:
     return document["sections"][0]["statement"]
 
 
+def test_value_only_placeholder_emits_one_row_per_section() -> None:
+    """Ten identical input rows previously multiplied every curated statement by ten."""
+    placeholder = Path("src/ced/graphs/data/placeholder.tsv")
+    assert placeholder.read_text(encoding="utf-8").splitlines() == ["placeholder placeholder"]
+
+
 def test_disease_spelling_is_correct_everywhere() -> None:
     """Both spellings map to MONDO:0007542; keep the correct source label.
 

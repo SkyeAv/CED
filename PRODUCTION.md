@@ -194,6 +194,25 @@ for text (2,493,804 unique texts at 2560 dimensions, float32) and about 35.9 GiB
 for statement attributes (3,763,246 unique texts), which leaves little room for
 the 19 GiB publication download without reclaiming space first.
 
+## Masked clinical-profile evaluation (2026-11-19)
+
+The separate `masked_profile` protocol predicts one clinical-group phenotype or
+mutation object from the group's other structured statements, with train-only
+reference profiles. It is not the whole-group `cold_group` metric. Validation
+selected kernel ridge for phenotypes (Hits@10 66.67%, 99 targets) and
+co-occurrence for mutations (71.43%, 14 targets). Semantic label propagation
+did not improve validation and was frozen at zero.
+
+The single frozen test evaluation reports phenotype Hits@10 58.59% (58/99) and
+MRR 0.3457 against 391 candidates, below the 70% target. Frequency alone scores
+54.55%. Mutation Hits@10 is 100% (9/9) against 49 candidates, but frequency also
+scores 100%; this four-group, nine-target result is exploratory and does not
+show an architecture gain. The audited artifacts are
+`.ced/production/clinical-profile-test.json` and
+`clinical-profile-test-audit.json` on wenceslaus. Report SHA-256:
+`990c9584f849fa6d711c093895c5014faf2806ec2c02de4ec2be5ef3fed47771`.
+No further test-set tuning is permitted.
+
 ## Compute and scientific scope
 
 The hard Modal allowance is $30. Do not change it. Record actual billing around

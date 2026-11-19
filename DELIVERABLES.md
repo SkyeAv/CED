@@ -11,8 +11,9 @@ Working title: **Graph neural representation learning for family stratification 
 1. How do all 24 CED type 1 families group in the graph autoencoder's hidden embedding space?
 2. Which clinical features, TGFB1 variants, and graph evidence distinguish those groups?
 3. Which known and novel drugs receive high predicted treatment-association scores for CED overall and for each family?
+4. How accurately can a model recover masked phenotypes and TGFB1 mutations from the remaining structured evidence for a specific family or case report?
 
-The main outputs are a family subtype atlas/datamap, treatment prediction tables, and interpretable evidence-backed explanations. Standardized future-patient matching is a supplementary research prototype, not a second major modeling project.
+The main outputs are a family subtype atlas/datamap, treatment prediction tables, masked clinical-profile evaluations, and interpretable evidence-backed explanations. Standardized future-patient matching is a supplementary research prototype, not a second major modeling project.
 
 Use all 24 families. The small cohort is appropriate for an exploratory rare-disease study, with transparent uncertainty and sensitivity analyses. Call groups **candidate family subtypes** or **family clusters**, not established clinical subtypes. An unstable partition is still reportable as exploratory grouping, not a validated taxonomy.
 
@@ -26,6 +27,7 @@ Required before paper runs:
 - Export the encoder hidden state as `z_node [N,D]`, before the ComplEx projection, with exact entity IDs. The current model constructs `D=32`; read the dimension from the checkpoint rather than assuming 64.
 - Audit family phenotype proportions currently annotated as `effect_type: odds_ratio`. Expose verified values as `affected_fraction`, not odds ratios or treatment effects.
 - Preserve reported positive fractions, observed zero, and missing separately. Observed-zero `has_phenotype` rows must not become positive phenotype-presence supervision merely because a statement exists.
+- Emit one canonical row for each value-only curated section. Repeated group/predicate/object evidence is one masked-target unit, not independent supervision or extra clinical support.
 - Retain verified denominators and provenance. Reconstruct affected counts only when source fractions and denominators support them; mark reconstructed values as derived.
 - Audit each source's `applied_to_treat` and `treats` semantics. A predicate label is not proof of controlled clinical efficacy.
 
@@ -40,6 +42,18 @@ Use reported `n` to retain the information in larger family reports without pret
 - Report equal-family and square-root-`n` weighting as sensitivity analyses so a few large pedigrees do not silently determine the conclusion.
 - Export both number of families and number of reported individuals in each group. Bootstrap/jackknife families as the sampling units, not synthetic individual rows.
 - Weighting does not increase the number of independent families, recover unobserved patient-level feature combinations, or remove ascertainment bias.
+
+## 3A. Masked clinical-profile prediction
+
+Predict `biolink:has_phenotype` objects and mutation objects (`ced:has_mutation`, with sequence/missense-variant predicates reported separately when present) from every other structured statement about the same family or case report. The desired research target is greater than 70% Hits@10 for phenotypes and mutations separately, not a guaranteed result. Do not pursue this number by leaking targets, selecting on test, or weakening the candidate ranking.
+
+- Use a `masked_profile` protocol: mask every duplicate of one group/kind/object target, retain the group's other structured statements, and rank against the fixed typed graph-object universe. Mask alternate mutation predicates for the same object as well.
+- Use only train groups as labeled reference profiles. Other known positive objects of the same kind in the query group are filtered from the ranking. Observed-zero phenotypes are absence features, never positive targets.
+- Keep this protocol separate from the stricter whole-group `cold_group` evaluation. Never pool or relabel their Hits@10 values.
+- Report micro and per-group Hits@1/3/10/MRR, group means, family-size-weighted means, candidate coverage, and support. Mutation support is small, so even a high point estimate is exploratory.
+- Start with frequency and nearest-profile baselines, tune on validation only, freeze the architecture and hyperparameters, then evaluate test once. Prioritize data and architecture improvements over additional seeds.
+
+Outputs: validation selection records, per-target ranks, configuration, and `clinical-profile-test.json` with explicit protocol and split identity. No figure or text may claim the 70% target until the corresponding frozen test metric supports it.
 
 ## 4. Main deliverable A: cluster every family and build a subtype atlas
 
