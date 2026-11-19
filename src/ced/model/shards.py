@@ -107,6 +107,15 @@ def write_batch_shards(
                     triples, count=runtime.split.negatives, seed=runtime.split.seed + start + split_id
                 )
             seeds = np.unique(np.concatenate((edges[:, positive].ravel(), head[valid], tail[valid])))
+            # A positive's family context entity must be in the sampled graph or the decoder cannot
+            # condition on it. It is a separate node from the triple's endpoints, so fanout reaches it
+            # only by chance: auditing the production dataset found 797 of 960 qualifier-bearing
+            # positives had their context entity missing, which made family conditioning dead rather
+            # than merely sparse. Seeds are always retained by sample_neighborhood, so adding the
+            # context entities here is the guarantee. They are seeds only -- message passing still
+            # follows train-split statements, so no held-out edge is injected.
+            chunk_contexts = contexts[positive]
+            seeds = np.unique(np.concatenate((seeds, chunk_contexts[chunk_contexts >= 0].astype(np.int64))))
             # Message passing stays train-only: held-out positives are supervision for
             # evaluation, never injected statements.
             required = positive[splits[positive] == 0]

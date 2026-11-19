@@ -27,6 +27,7 @@ resumes the same run instead of starting a new one.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import queue
 import subprocess
@@ -61,6 +62,41 @@ class Job:
 
 def _now() -> str:
     return datetime.now(tz=UTC).isoformat(timespec="seconds")
+
+
+def _preflight_dense_features(jobs: list[Job], datasets_root: Path) -> None:
+    """Refuse to launch unless every dataset carries dense text from one shared encoder.
+
+    ``build_model`` treats absent ``features.dense`` as "no text features" and silently falls back
+    to random projections rather than raising. A view whose text encoding never ran would therefore
+    train to completion and report healthy metrics while using a different feature space from its
+    counterpart, which quietly invalidates the full-versus-treatment-free comparison the sweep
+    exists to make. The first sweep on the v8 datasets had exactly this hole: the treatment-free
+    dataset had no dense features and nothing checked before launch.
+
+    The shared-encoder requirement matters for the same reason. Two views encoded by different
+    encoder keys live in different embedding spaces, so their scores are not comparable even though
+    both runs would look individually valid.
+
+    Mirrors the precondition ``.ced/production/run-train.sh`` already enforces on the Modal path.
+    """
+    keys: dict[str, str] = {}
+    for dataset in sorted({job.dataset for job in jobs}):
+        manifest_path = datasets_root / dataset / "manifest.json"
+        if not manifest_path.is_file():
+            raise SystemExit(f"dataset manifest is missing, run ced prepare first: {manifest_path}")
+        manifest = json.loads(manifest_path.read_text())
+        dense = (manifest.get("features") or {}).get("dense")
+        if not dense:
+            raise SystemExit(
+                f"dataset {dataset} has no encoded dense text features; "
+                f"run ced encode-text {dataset} --provider modal_ensemble --no-upload first"
+            )
+        keys[dataset] = str(dense.get("encoder_key"))
+    if len(set(keys.values())) != 1:
+        raise SystemExit(f"views were encoded with different encoders, so they are not comparable: {keys}")
+    encoder_key = next(iter(keys.values()))
+    print(f"[{_now()}] dense text preflight ok: {len(keys)} dataset(s), encoder_key {encoder_key}", flush=True)
 
 
 def _build_jobs(full_dataset: str, treatment_free_dataset: str | None, seeds: list[int]) -> list[Job]:
@@ -206,6 +242,7 @@ def main() -> int:
     state_dir = Path(arguments.out) if arguments.out else Path(".ced") / "seed-sweep"
     state_dir.mkdir(parents=True, exist_ok=True)
     jobs = _build_jobs(arguments.full_dataset, arguments.treatment_free_dataset, seeds)
+    _preflight_dense_features(jobs, Path(".ced") / "datasets")
 
     total_cost = sum(job.cost for job in jobs)
     print(f"[{_now()}] {len(jobs)} jobs over {len(gpus)} GPUs; state in {state_dir}", flush=True)

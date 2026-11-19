@@ -272,9 +272,27 @@ def _subsample(
 
 
 def _decoder_context(
-    state: torch.Tensor, global_nodes: torch.Tensor, context_ids: torch.Tensor
+    state: torch.Tensor,
+    global_nodes: torch.Tensor,
+    context_ids: torch.Tensor,
+    stats: list[int] | None = None,
 ) -> dict[str, torch.Tensor]:
-    """Resolve global family entity IDs into sampled hidden states without silent fallbacks."""
+    """Resolve global family entity IDs into sampled hidden states, masking what the graph lacks.
+
+    A positive's family context entity is not guaranteed to be in the sampled neighborhood: the
+    shard writer seeds sampling from the positive triple's endpoints and its negative-sample
+    endpoints, and the context entity is a separate node that fanout may simply not reach. It used
+    to raise here, which made every batch past the first few unusable and blocked training entirely.
+
+    Masking is the behaviour the decoder was built for, not a fallback bolted on to dodge the error:
+    ``context_projection`` is zero-initialised and ``context_mask`` gates its contribution per
+    positive, so a masked row scores exactly as the unconditioned global model does. That is the
+    designed degenerate case for "no qualifier evidence in this subgraph".
+
+    It is deliberately not silent. Callers that pass ``stats`` get ``[required, missing]``
+    accumulated in place, so the masked fraction is reported alongside the run metrics and can be
+    judged rather than quietly weakening family conditioning.
+    """
     valid = context_ids >= 0
     if not bool(valid.any()):
         return {}
@@ -284,9 +302,12 @@ def _decoder_context(
     positions = torch.searchsorted(global_nodes, clamped)
     gathered = positions.clamp_max(global_nodes.numel() - 1)
     matches = (positions < global_nodes.numel()) & (global_nodes[gathered] == clamped)
-    if bool((valid & ~matches).any()):
-        raise ValueError("family context entity is missing from the sampled training graph")
-    return {"contexts": state[gathered], "context_mask": valid}
+    if stats is not None:
+        stats[0] += int(valid.sum())
+        stats[1] += int((valid & ~matches).sum())
+    # Only matched rows index a real state; masked rows keep the clamped index, which is in range by
+    # construction, and the decoder multiplies their contribution by zero.
+    return {"contexts": state[gathered], "context_mask": valid & matches}
 
 
 def _supervision_mask(positive: torch.Tensor, unique_statements: torch.Tensor) -> torch.Tensor:
@@ -372,6 +393,7 @@ def train_step(
     attribute_weight: float = 0.1,
     memory_reduction: int = 1,
     use_bf16: bool = False,
+    context_stats: list[int] | None = None,
 ) -> float:
     reset_feature_loss = getattr(model.features, "reset_autoencoder_loss", None)
     if callable(reset_feature_loss):
@@ -421,13 +443,16 @@ def train_step(
             positive_context[:, None].expand(-1, negative_subject.shape[1]).reshape(-1)[negative_valid.reshape(-1)]
         )
         positive_scores = model.decoder.score(
-            state[heads], relations, state[tails], **_decoder_context(state, global_nodes, positive_context)
+            state[heads],
+            relations,
+            state[tails],
+            **_decoder_context(state, global_nodes, positive_context, context_stats),
         )
         negative_scores = model.decoder.score(
             state[subjects],
             negative_relations,
             state[objects],
-            **_decoder_context(state, global_nodes, negative_context),
+            **_decoder_context(state, global_nodes, negative_context, context_stats),
         )
         scores = torch.cat((positive_scores, negative_scores))
         targets = torch.cat((torch.ones_like(positive_scores), torch.zeros_like(negative_scores)))
@@ -554,6 +579,9 @@ def train_batches(
     # training on a 40-batch run -- a 7x overstatement that would corrupt any throughput claim.
     # Initialised before the restore so a resumed run can carry the prior value forward.
     train_seconds = 0.0
+    # Family-qualifier conditioning accounting: [positives needing a context, contexts the sampled
+    # graph could not supply and were therefore masked]. Masking is reported, never silent.
+    context_stats = [0, 0]
     start_epoch = requested_start_epoch
     start_cursor = 0
     restored: dict[str, Any] | None = None
@@ -571,6 +599,10 @@ def train_batches(
         # Carry prior training time forward so ms/batch stays cumulative across a resume, matching
         # the already-cumulative loss and batch counters.
         train_seconds = float(metrics.get("train_seconds", 0.0))
+        context_stats = [
+            int(metrics.get("context_required", 0.0)),
+            int(metrics.get("context_masked", 0.0)),
+        ]
         if selected_indices is None:
             start_epoch = int(restored["epoch"])
             start_cursor = int(restored["cursor"])
@@ -629,6 +661,8 @@ def train_batches(
                     "cursor": float(current_cursor),
                     "consumed": float(consumed),
                     "reductions": float(reductions),
+                    "context_required": float(context_stats[0]),
+                    "context_masked": float(context_stats[1]),
                 },
                 "config_hash": identity,
                 "rng": {
@@ -667,6 +701,7 @@ def train_batches(
                         attribute_weight=attribute_weight,
                         memory_reduction=reduction,
                         use_bf16=use_bf16,
+                        context_stats=context_stats,
                     )
                     break
                 except torch.cuda.OutOfMemoryError:
@@ -716,6 +751,8 @@ def train_batches(
         "cursor": float(current_cursor),
         "consumed": float(consumed),
         "reductions": float(reductions),
+        "context_required": float(context_stats[0]),
+        "context_masked": float(context_stats[1]),
         "train_seconds": train_seconds,
     }
     if checkpoint_path is not None:

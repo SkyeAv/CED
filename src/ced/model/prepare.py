@@ -49,10 +49,19 @@ def dataset_identity(
     neighborhood outputs are not generally byte-identical (numpy choice versus
     reservoir RNG), so memory-mode and disk-mode shards must never share one id or
     a partial/resume run could mix them.
+
+    The trailing ``topology-v9`` label versions the shard writer itself. It was bumped
+    from v8 because neighborhood seeds now include each positive's family context
+    entity, which changes which nodes land in every sampled graph. Under v8 that entity
+    was reached only when fanout happened to include it, so 797 of the 960
+    qualifier-bearing positives in the production dataset had no resolvable context and
+    family conditioning could never train. Reusing the v8 id for v9 content would let a
+    resumed or partially reused dataset silently mix the two shard generations under one
+    identity, which is exactly the failure mode this hash exists to prevent.
     """
     batch = batch or BatchSettings()
     return hashlib.sha256(
-        f"{snapshot}\0{split.model_dump_json()}\0{preprocessing.model_dump_json()}\0{batch.model_dump_json()}\0{view}\0topology-v8".encode()
+        f"{snapshot}\0{split.model_dump_json()}\0{preprocessing.model_dump_json()}\0{batch.model_dump_json()}\0{view}\0topology-v9".encode()
     ).hexdigest()
 
 

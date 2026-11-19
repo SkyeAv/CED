@@ -68,7 +68,9 @@ def require_gpu_worker(runtime: RuntimeConfig) -> None:
         if not _device_supported()
     ]
     if unsupported:
-        raise RuntimeError(f"torch build does not support {sorted(set(unsupported))}; pin a cu126 wheel")
+        raise RuntimeError(
+            f"torch build does not support {sorted(set(unsupported))}; select a compatible CUDA wheel (cu126/cu128)"
+        )
 
 
 def _device_supported() -> bool:
@@ -200,6 +202,8 @@ def train_local(
         "loss": metrics["loss"],
         "batches": trained,
         "reductions": int(metrics["reductions"]),
+        "context_required": int(metrics.get("context_required", 0.0)),
+        "context_masked": int(metrics.get("context_masked", 0.0)),
         "epochs": epochs,
         "seed": seed,
         "learning_rate": learning_rate,

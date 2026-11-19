@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
 import pyarrow.parquet as pq
 import pytest
 import torch
@@ -132,6 +133,9 @@ def test_training_updates_context_projection_on_qualified_positives(
         contexts = graph.positive_context_id.load(dataset)
         if not (contexts >= 0).any():
             continue
+        # The shard writer must guarantee this; see test_sampled_graph_contains_every_family_context.
+        nodes = graph.global_node_id.load(dataset)
+        assert np.isin(contexts[contexts >= 0], nodes).all(), "family context entity absent from sampled graph"
         loss = train_step(
             model,
             optimizer,
@@ -147,6 +151,40 @@ def test_training_updates_context_projection_on_qualified_positives(
         qualified_batches += 1
     assert qualified_batches > 0
     assert not torch.equal(before, model.decoder.context_projection.weight.detach())
+
+
+def test_sampled_graph_contains_every_family_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every qualifier-bearing positive must find its family entity in its own sampled graph.
+
+    Why: the shard writer seeds neighborhood sampling from the positive triple's endpoints and its
+    negative-sample endpoints. A family context entity is a separate node, so fanout reached it only
+    by chance. Auditing the production dataset found 797 of 960 qualifier-bearing positives with the
+    context entity missing -- spread across 572 train, 119 validation and 106 test batches -- which
+    made family conditioning dead rather than merely sparse: ``context_projection`` is
+    zero-initialised, so with every context masked it would receive no gradient and stay zero,
+    silently reducing per-family prediction to the global model.
+
+    ``sample_neighborhood`` always retains its seeds, so adding context entities to the seeds is the
+    guarantee. This test asserts the resulting invariant directly, on every batch of every split;
+    the small synthetic fixture cannot reproduce the sparse-fanout conditions that hid the bug in
+    production, so the invariant itself is what must be pinned.
+    """
+    _, dataset = prepared_dataset(tmp_path, monkeypatch)
+    document = json.loads((dataset / "manifest.json").read_text())
+    checked = 0
+    for batch in document["batches"]:
+        graph = TrainingExample.model_validate(batch).graph
+        if graph.positive_context_id is None:
+            continue
+        contexts = graph.positive_context_id.load(dataset)
+        valid = contexts[contexts >= 0]
+        if valid.size == 0:
+            continue
+        nodes = graph.global_node_id.load(dataset)
+        absent = valid[~np.isin(valid, nodes)]
+        assert absent.size == 0, f"family context entities missing from sampled graph: {absent.tolist()}"
+        checked += int(valid.size)
+    assert checked > 0, "fixture must exercise at least one qualifier-bearing positive"
 
 
 def test_treatment_free_preparation_removes_treatment_edges_before_training(
