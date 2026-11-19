@@ -13,7 +13,7 @@ template:
     predicate: applied_to_treat
     object:
       method: value
-      encoding: camurati-englemann disease
+      encoding: camurati-engelmann disease
       prioritize:
       - Disease
       taxon_from: species_context_qualifier

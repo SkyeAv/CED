@@ -7,9 +7,8 @@ template:
   statement:
     subject:
       method: value
-      encoding: camurati-englemann disease
       prioritize:
-      - Disease
+      - PopulationOfIndividualOrganisms
       taxon_from: species_context_qualifier
     predicate: has_mutation
     object:
@@ -25,7 +24,7 @@ template:
       - OrganismTaxon
     - qualifier: disease_context_qualifier
       method: value
-      encoding: camurati-englemann disease
+      encoding: camurati-engelmann disease
       prioritize:
       - Disease
   provenance:
