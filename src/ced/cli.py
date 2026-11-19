@@ -315,7 +315,7 @@ def analyze(
     analysis_id: str | None = None,
     yes: bool = False,
 ) -> None:
-    """Build reusable deliverable A/B artifacts with Modal inference and local stats.
+    """Build reusable deliverable A/B artifacts with configured local or Modal inference.
 
     The singular `--treatment-free-run` alias is what local orchestration delegates and
     what the documentation shows; without it cyclopts only accepts the plural name and

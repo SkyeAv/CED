@@ -266,7 +266,7 @@ Each `.ced/reports/<analysis-id>/` is content-versioned and immutable after comp
 | --- | --- |
 | `schemas.json` | Explicit Arrow fields, nullability, parquet paths, and HF configs |
 | `inputs/` | Frozen candidate/calibration requests and empty embedding-only requests |
-| `runs/<run-id>/` | Exact-ID node embeddings, `z_node.safetensors`, raw scores, checksums, stats |
+| `runs/<run-id>/` | Exact-ID Parquet node embeddings, raw scores, checksums, stats |
 | `families/` | Profiles, clinical fractions, assignments, stability, co-assignment, assignment frequencies, evidence |
 | `datamap/` | UMAP coordinates and exact entity-selection rules |
 | `treatments/` | Candidate/regulatory metadata, observed evidence, exclusions, global/family rankings, novel shortlists, procedures, scorecards |

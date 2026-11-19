@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -10,13 +12,13 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import torch
-from safetensors.torch import save_file
 
 from ced.acquisition.base import atomic_write_json, sha256_file
 from ced.kg.audit import validate_checksums
 from ced.model.evaluation import _full_messages
 from ced.model.schemas import DatasetManifest
-from ced.model.training import RelationalAutoencoder, build_model
+from ced.model.scoring import load_scoring_state
+from ced.model.training import RelationalAutoencoder, TextStore, build_model, resolve_text_store
 
 REQUEST_KEY_COLUMNS = (
     "request_id",
@@ -70,7 +72,6 @@ NODE_EMBEDDING_SCHEMA = pa.schema(
 )
 INFERENCE_OUTPUTS = (
     "node-embeddings.parquet",
-    "z_node.safetensors",
     "scores.parquet",
     "calibration-scores.parquet",
     "inference-stats.json",
@@ -146,12 +147,8 @@ def _encode(
     )
 
 
-def _validate_request_indices(requests: pa.Table, entities: pa.Table, relations: pa.Table) -> None:
+def _validate_request_indices(requests: pa.Table, by_index: dict[int, str], relation_ids: list[str]) -> None:
     """Fail on stale request/dataset joins instead of scoring a different entity."""
-    entity_ids = entities.column("id").to_pylist()
-    entity_indices = entities.column("idx").to_pylist()
-    by_index = dict(zip(entity_indices, entity_ids, strict=True))
-    relation_ids = relations.column("id").to_pylist()
     for name, index_name in (
         ("subject", "subject_index"),
         ("object", "object_index"),
@@ -194,12 +191,15 @@ def _score_requests(
     missing = set(REQUEST_SCHEMA.names) - set(request_file.schema_arrow.names)
     if missing:
         raise ValueError(f"scoring request schema is missing: {sorted(missing)}")
+    # These mappings depend on the dataset, not on the batch of requests.
+    by_index = dict(zip(entities.column("idx").to_pylist(), entities.column("id").to_pylist(), strict=True))
+    relation_ids = relations.column("id").to_pylist()
     output_path.parent.mkdir(parents=True, exist_ok=True)
     rows = 0
     with pq.ParquetWriter(output_path, RESULT_SCHEMA, compression="zstd") as writer:
         for record_batch in request_file.iter_batches(batch_size=batch_size, columns=REQUEST_SCHEMA.names):
             batch = pa.Table.from_batches([record_batch], schema=REQUEST_SCHEMA)
-            _validate_request_indices(batch, entities, relations)
+            _validate_request_indices(batch, by_index, relation_ids)
             kind = batch.column("request_kind").to_pylist()
             if len(set(kind)) > 1:
                 raise ValueError("each scoring request file must contain exactly one request_kind")
@@ -270,6 +270,7 @@ def infer_dataset(
     config_sha256: str,
     device: str = "cuda",
     batch_size: int = 4096,
+    text_store: TextStore = "host_fp32",
 ) -> dict[str, Any]:
     """Export hidden states and stream family-conditioned scores with no ranking on Modal."""
     started = time.perf_counter()
@@ -290,8 +291,16 @@ def infer_dataset(
     if entities.column("idx").to_pylist() != list(range(manifest.entities)):
         raise ValueError("entity indices must be dense and ordered for z_node export")
     resolved_device = torch.device(device)
-    model = build_model(document, root, edge_type_count=manifest.edge_type_count, seed=0)
-    model.load_state_dict(checkpoint["state"])
+    text_dtype, text_device = resolve_text_store(text_store, resolved_device)
+    model = build_model(
+        document,
+        root,
+        edge_type_count=manifest.edge_type_count,
+        seed=0,
+        text_dtype=text_dtype,
+        text_device=text_device,
+    )
+    load_scoring_state(model, checkpoint["state"])
     model.to(resolved_device)
     model.eval()
     encode_started = time.perf_counter()
@@ -302,10 +311,6 @@ def infer_dataset(
         raise ValueError("checkpoint dimension does not match exported z_node")
     encode_seconds = time.perf_counter() - encode_started
     output.mkdir(parents=True, exist_ok=True)
-    save_file(
-        {"z_node_all": descriptive.float().cpu(), "z_node_train": training.float().cpu()},
-        str(output / "z_node.safetensors"),
-    )
     entity_ids = entities.column("id")
     indices = entities.column("idx")
     with pq.ParquetWriter(output / "node-embeddings.parquet", NODE_EMBEDDING_SCHEMA, compression="zstd") as writer:
@@ -363,6 +368,7 @@ def infer_dataset(
         "request_sha256": sha256_file(request_path),
         "calibration_request_sha256": sha256_file(calibration_request_path),
         "device": str(resolved_device),
+        "text_store": text_store,
         "torch_version": torch.__version__,
         "python_version": platform.python_version(),
         "entities": manifest.entities,
@@ -381,9 +387,19 @@ def infer_dataset(
     return stats
 
 
+def write_request_batches(path: Path, batches: Iterable[pa.Table]) -> None:
+    """Atomically stream request batches with one canonical schema and bounded memory."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    with pq.ParquetWriter(temporary, REQUEST_SCHEMA, compression="zstd", version="2.6") as writer:
+        for batch in batches:
+            if not batch.schema.equals(REQUEST_SCHEMA):
+                raise ValueError("request batch does not match REQUEST_SCHEMA")
+            writer.write_table(batch)
+    temporary.replace(path)
+
+
 def write_empty_requests(path: Path, kind: Literal["candidate", "calibration"]) -> None:
     del kind
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(
-        pa.Table.from_arrays([pa.array([], field.type) for field in REQUEST_SCHEMA], schema=REQUEST_SCHEMA), path
-    )
+    empty = pa.Table.from_arrays([pa.array([], field.type) for field in REQUEST_SCHEMA], schema=REQUEST_SCHEMA)
+    write_request_batches(path, [empty])

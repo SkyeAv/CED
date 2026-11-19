@@ -5,6 +5,40 @@ upload is authorized for this run. Use `--no-upload` on `build`, `prepare`,
 and `encode-text`; these commands currently publish unless explicitly disabled.
 `analyze` writes local artifacts and does not upload.
 
+## Current v9 local execution
+
+The active topology-v9 pair is full dataset
+`fdcc54bf47f4d2b15e8626af55ee167e1c59ec2d418f4e5c7b4628566dbd42a9` and treatment-free
+dataset `d1c9ff07a8c011ef03ee4a10c0f1a24b9e6982fd9cd529f17215f22eb0b6ec67`.
+Both carry the shared 2560-dimensional ensemble text store. Statement-attribute and MedCPT
+publication features are absent, so these models are a disclosed ablation rather than the complete
+feature configuration required by the original specification. Do not attach those features in
+place: checkpoint identity includes the statement-attribute configuration, and the trained runs
+must remain reproducible.
+
+Training and exact validation use local GPUs, not new Modal jobs. Validation-only selection must
+be frozen before any test report is produced. Analysis inference defaults to Modal for backward
+compatibility; the production local path is explicit and runs on wenceslaus:
+
+```sh
+CED_REMOTE_WORKER=1 CED_INFERENCE_BACKEND=local CED_INFERENCE_TEXT_STORE=host_fp16 \
+  CED_REQUIRE_SEMANTIC_FEATURES=false \
+  /local_raid1/sgoetz/.ced-venv-gpu/bin/ced analyze \
+  <full-seed-1> <full-seed-2> <full-seed-3> <full-seed-4> <full-seed-5> \
+  --treatment-free-run <free-seed-1> --treatment-free-run <free-seed-2> \
+  --treatment-free-run <free-seed-3> --treatment-free-run <free-seed-4> \
+  --treatment-free-run <free-seed-5>
+```
+
+Local inference writes the same hidden-state, raw-score, treatment-calibration and scorecard
+artifacts as Modal inference, plus device/text-store identity and zero transferred bytes. Cached
+artifacts remain reusable without a GPU. `CED_REQUIRE_SEMANTIC_FEATURES=false` is specific to this
+feature-incomplete ablation and is recorded in `analysis-configuration.json`; the strict default
+remains true and US-004 stays open. The laptop RTX 5070 Ti uses the `local-gpu` dependency
+branch (`uv sync --no-group cpu --extra local-gpu`); the default `cpu` group keeps remote gates on
+the CPU torch index. Do not combine the CPU group with `--all-extras`; `ced sync` explicitly
+excludes only the `local-gpu` extra.
+
 ## Clinical curation and holdout
 
 - All 24 type 1 families and 34 PMCID report groups remain in the graph. Reports
@@ -62,7 +96,7 @@ and `encode-text`; these commands currently publish unless explicitly disabled.
   On the 6.245M-statement, 1.41M-node production snapshot the in-memory sampler stays
   under a 1 GiB peak RSS; the disk sampler's per-shard sqlite OFFSET negatives and
   neighborhood scans are slower there. Batch settings (`node_limit`,
-  `neighbor_fanout`, `sampling_backend`) are part of the dataset identity (topology-v8):
+  `neighbor_fanout`, `sampling_backend`) are part of the dataset identity (topology-v9):
   negative outputs are pinned equal across samplers, but neighborhood outputs are not
   byte-identical, so memory-mode and disk-mode preparations never share a dataset id
   and partial/resume runs cannot mix them.

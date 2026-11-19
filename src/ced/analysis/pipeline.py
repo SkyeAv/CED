@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,10 +23,11 @@ from ced.analysis.treatments import (
     TreatmentInputs,
     aggregate_rankings,
     build_treatment_inputs,
+    candidate_request_batches,
     write_rankings,
 )
 from ced.config.models import AnalysisSettings, RuntimeConfig
-from ced.model.inference import REQUEST_SCHEMA, write_empty_requests
+from ced.model.inference import REQUEST_SCHEMA, write_empty_requests, write_request_batches
 from ced.model.schemas import DatasetManifest
 
 
@@ -40,6 +42,8 @@ class RunBinding:
 
 
 def _binding(runtime: RuntimeConfig, run_id: str, role: str) -> RunBinding:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", run_id):
+        raise ValueError("run ID must be 1-128 safe alphanumeric, dot, underscore, or hyphen characters")
     root = runtime.artifact_path("runs", run_id)
     run_config = json.loads((root / "run-config.json").read_text())
     if run_config.get("mode") != "train" or run_config.get("run_id") != run_id:
@@ -161,12 +165,7 @@ def _write_inputs(root: Path, family: FamilyInputs, treatment: TreatmentInputs) 
     write_table(root, "candidates", treatment.candidates)
     write_table(root, "observed_associations", treatment.observed)
     write_table(root, "exclusions", treatment.exclusions)
-    write_table(
-        root,
-        "scoring_requests",
-        pa.Table.from_pylist(treatment.requests, schema=REQUEST_SCHEMA),
-        root / "inputs/scoring-requests.parquet",
-    )
+    write_request_batches(root / "inputs/scoring-requests.parquet", candidate_request_batches(treatment.request_plan))
     write_table(
         root,
         "scoring_requests",
@@ -337,7 +336,6 @@ def analyze(
 ) -> Path:
     """Build immutable A/B artifacts, reusing completed analysis and per-seed inference."""
     from ced.analysis.figures import generate_figures
-    from ced.modal_app import inference_remote
     from ced.preflight import require_cpu_worker
 
     require_cpu_worker(runtime)
@@ -352,6 +350,9 @@ def analyze(
         return final
     root = final.with_name(f"{final.name}.partial")
     root.mkdir(parents=True, exist_ok=True)
+    spill = root.parent / f"{root.name}.spill"
+    if spill.exists():
+        shutil.rmtree(spill)
     recorded = root / "analysis-configuration.json"
     if recorded.exists() and json.loads(recorded.read_text()) != configuration:
         raise ValueError("partial analysis configuration differs; choose a new analysis ID")
@@ -366,14 +367,29 @@ def analyze(
     treatment = _load_treatment_inputs(runtime, primary, runtime.analysis)
     _write_inputs(root, family, treatment)
     for binding in bindings:
-        inference_remote(
-            runtime,
-            binding.run_id,
-            root,
-            assume_yes=assume_yes,
-            batch_size=runtime.analysis.score_batch_size,
-            score=binding.role == "full",
-        )
+        if runtime.analysis.inference_backend == "local":
+            from ced.local_inference import inference_local
+
+            inference_local(
+                runtime,
+                binding.run_id,
+                root,
+                batch_size=runtime.analysis.score_batch_size,
+                score=binding.role == "full",
+                text_store=runtime.analysis.inference_text_store,
+            )
+        else:
+            from ced.modal_app import inference_remote
+
+            inference_remote(
+                runtime,
+                binding.run_id,
+                root,
+                assume_yes=assume_yes,
+                batch_size=runtime.analysis.score_batch_size,
+                score=binding.role == "full",
+                text_store=runtime.analysis.inference_text_store,
+            )
     outputs = cluster_views(
         _embedding_views(root, bindings, family),
         np.array([row["n_family"] for row in family.profiles]),
@@ -399,7 +415,7 @@ def analyze(
     )
     _datamap(root, bindings, family, treatment, outputs.assignments, primary.run_id, runtime.analysis)
     scores = {
-        binding.run_id: pq.read_table(root / "runs" / binding.run_id / "scores.parquet")
+        binding.run_id: root / "runs" / binding.run_id / "scores.parquet"
         for binding in bindings
         if binding.role == "full"
     }
@@ -410,7 +426,16 @@ def analyze(
     }
     calibrated = calibrate(calibration_scores, runtime.analysis)
     rankings = apply_ranking_calibration(
-        aggregate_rankings(scores, treatment.candidates, treatment.observed, treatment.exclusions, runtime.analysis),
+        aggregate_rankings(
+            scores,
+            treatment.candidates,
+            treatment.observed,
+            treatment.exclusions,
+            runtime.analysis,
+            memory_limit=runtime.memory_limit,
+            threads=runtime.cpu_workers,
+            temp_directory=spill,
+        ),
         calibrated.fits,
     )
     write_rankings(root, rankings)
@@ -433,6 +458,7 @@ def analyze(
         family.family_ids,
     )
     write_table(root, "inference_stats", _stats_rows(root, bindings))
+    del rankings
     generate_figures(root)
     run_metadata = [dict(row) for row in configuration["runs"]]
     finalize_manifest(root, configuration, run_metadata)

@@ -151,7 +151,7 @@ class AnalysisSettings(ConfigBase):
     ced_entity_id: str = ""
     expected_families: int = Field(default=24, ge=3)
     minimum_model_seeds: int = Field(default=5, ge=1)
-    cluster_ks: list[int] = Field(default=[2, 3, 4], min_length=1)
+    cluster_ks: list[int] = Field(default=list(range(4, 13)), min_length=1)
     cluster_initializations: int = Field(default=50, ge=1)
     cluster_max_iterations: int = Field(default=300, ge=1)
     bootstrap_resamples: int = Field(default=100, ge=0)
@@ -159,6 +159,8 @@ class AnalysisSettings(ConfigBase):
     primary_weighting: Literal["n", "sqrt_n", "one"] = "n"
     top_candidates: int = Field(default=10, ge=1)
     score_batch_size: int = Field(default=4096, ge=1)
+    inference_backend: Literal["modal", "local"] = "modal"
+    inference_text_store: Literal["host_fp32", "host_fp16", "device_fp16"] = "host_fp32"
     datamap_neighbors: int = Field(default=5, ge=1)
     calibration_min_positives: int = Field(default=20, ge=1)
     calibration_min_negatives: int = Field(default=20, ge=1)

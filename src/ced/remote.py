@@ -55,7 +55,7 @@ def sync(config: RuntimeConfig, install: bool = True) -> None:
     if install:
         remote = (
             f"cd {shlex.quote(str(config.remote_project))} && "
-            f"export {_UV_ENV} && uv sync --frozen --group dev --all-extras"
+            f"export {_UV_ENV} && uv sync --frozen --group dev --all-extras --no-extra local-gpu"
         )
         subprocess.run(["ssh", config.remote_host, remote], check=True)
 

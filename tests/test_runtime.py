@@ -32,6 +32,25 @@ def test_split_negatives_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
     assert load_runtime(default_path).split.negatives == 64
 
 
+def test_analysis_defaults_and_explicit_local_ablation_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    default_path = Path(__file__).parents[1] / "src" / "ced" / "config" / "default.yaml"
+    for name in ("CED_INFERENCE_BACKEND", "CED_INFERENCE_TEXT_STORE", "CED_REQUIRE_SEMANTIC_FEATURES"):
+        monkeypatch.delenv(name, raising=False)
+    config = load_runtime(default_path)
+    assert config.analysis.cluster_ks == list(range(4, 13))
+    assert config.analysis.inference_backend == "modal"
+    assert config.analysis.inference_text_store == "host_fp32"
+    assert config.analysis.require_semantic_features is True
+
+    monkeypatch.setenv("CED_INFERENCE_BACKEND", "local")
+    monkeypatch.setenv("CED_INFERENCE_TEXT_STORE", "host_fp16")
+    monkeypatch.setenv("CED_REQUIRE_SEMANTIC_FEATURES", "false")
+    config = load_runtime(default_path)
+    assert config.analysis.inference_backend == "local"
+    assert config.analysis.inference_text_store == "host_fp16"
+    assert config.analysis.require_semantic_features is False
+
+
 def test_worker_environment_caps_all_thread_pools(tmp_path: Path) -> None:
     environment = runtime(tmp_path).worker_environment
     assert environment["CED_REMOTE_WORKER"] == "1"

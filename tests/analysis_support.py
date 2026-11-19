@@ -9,7 +9,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import torch
-from safetensors.torch import save_file
 
 from ced.acquisition.base import atomic_write_json, sha256_file
 from ced.analysis.schemas import INFERENCE_STATS_SCHEMA
@@ -311,9 +310,7 @@ def fake_inference(
     pq.write_table(scores, output / "scores.parquet")
     pq.write_table(calibration_scores, output / "calibration-scores.parquet")
     embeddings = []
-    matrices = {}
     for scope in ("all", "train"):
-        vectors = []
         for row in entities.to_pylist():
             index = row["idx"]
             vector = [
@@ -322,7 +319,6 @@ def fake_inference(
                 math.cos(index),
                 float(index % 3) + (0.01 if scope == "train" else 0.0),
             ]
-            vectors.append(vector)
             embeddings.append(
                 {
                     "run_id": run_id,
@@ -333,9 +329,7 @@ def fake_inference(
                     "z_node": vector,
                 }
             )
-        matrices[f"z_node_{scope}"] = torch.tensor(vectors, dtype=torch.float32)
     pq.write_table(pa.Table.from_pylist(embeddings, schema=NODE_EMBEDDING_SCHEMA), output / "node-embeddings.parquet")
-    save_file(matrices, str(output / "z_node.safetensors"))
     stats = {
         "schema_version": 1,
         "mode": "inference",

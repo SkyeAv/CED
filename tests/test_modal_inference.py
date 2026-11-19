@@ -8,10 +8,9 @@ import pyarrow.parquet as pq
 import pytest
 import torch
 from analysis_support import prepared_dataset
-from safetensors import safe_open
 
 from ced.acquisition.base import sha256_file
-from ced.analysis.treatments import build_treatment_inputs
+from ced.analysis.treatments import build_treatment_inputs, candidate_request_batches
 from ced.model.inference import (
     CHECKSUMMED_INFERENCE_OUTPUTS,
     REQUEST_SCHEMA,
@@ -33,7 +32,7 @@ def inference_inputs(runtime, dataset):
         negative_count=2,
         split_seed=17,
     )
-    return pa.Table.from_pylist(result.requests, schema=REQUEST_SCHEMA), pa.Table.from_pylist(
+    return pa.concat_tables(list(candidate_request_batches(result.request_plan, batch_size=7))), pa.Table.from_pylist(
         result.calibration_requests, schema=REQUEST_SCHEMA
     )
 
@@ -72,9 +71,7 @@ def test_infer_dataset_exports_hidden_states_scores_and_local_artifacts(
     assert set(embeddings.column("run_id").to_pylist()) == {"run-a"}
     exported_ids = {row["entity_id"] for row in embeddings.to_pylist()}
     assert exported_ids == set(entities.column("id").to_pylist())
-    with safe_open(output / "z_node.safetensors", framework="pt") as handle:
-        assert handle.get_tensor("z_node_all").shape[0] == entities.num_rows
-        assert handle.get_tensor("z_node_train").shape[1] == 32
+    assert set(embeddings.column("dimension").to_pylist()) == {32}
     scores = pq.read_table(output / "scores.parquet").to_pylist()
     assert len(scores) == requests.num_rows
     assert {row["run_id"] for row in scores} == {"run-a"}
@@ -116,15 +113,17 @@ def test_request_indices_are_validated(tmp_path: Path, monkeypatch: pytest.Monke
     requests, _ = inference_inputs(runtime, dataset)
     entities = pq.read_table(dataset / "entities.parquet", columns=["id", "idx"])
     relations = pq.read_table(dataset / "relations.parquet", columns=["id", "idx"])
-    _validate_request_indices(requests.slice(0, 2), entities, relations)
+    by_index = dict(zip(entities.column("idx").to_pylist(), entities.column("id").to_pylist(), strict=True))
+    relation_ids = relations.column("id").to_pylist()
+    _validate_request_indices(requests.slice(0, 2), by_index, relation_ids)
     stale = requests.slice(0, 1).to_pylist()
     stale[0]["subject_index"] += 1
     with pytest.raises(ValueError, match="stale subject index"):
-        _validate_request_indices(pa.Table.from_pylist(stale, schema=REQUEST_SCHEMA), entities, relations)
+        _validate_request_indices(pa.Table.from_pylist(stale, schema=REQUEST_SCHEMA), by_index, relation_ids)
     global_row = next(row for row in requests.to_pylist() if row["context_id"] is None)
     global_row["context_index"] = 0
     with pytest.raises(ValueError, match="context_index=-1"):
-        _validate_request_indices(pa.Table.from_pylist([global_row], schema=REQUEST_SCHEMA), entities, relations)
+        _validate_request_indices(pa.Table.from_pylist([global_row], schema=REQUEST_SCHEMA), by_index, relation_ids)
 
 
 def test_message_scopes_use_all_edges_only_for_descriptive_state(

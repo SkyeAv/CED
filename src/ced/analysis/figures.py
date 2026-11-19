@@ -6,10 +6,12 @@ import os
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import numpy as np
 
 from ced.acquisition.base import atomic_write_json
 from ced.analysis.io import read_table
+from ced.analysis.schemas import TABLE_PATHS
 
 
 def _save(figure: Any, root: Path, name: str) -> None:
@@ -33,7 +35,7 @@ def _workflow(root: Path, plt: Any) -> None:
     axis.axis("off")
     boxes = [
         (0.02, "Canonical CED graph\nand prepared tensors"),
-        (0.27, f"Modal hidden states\nand scores ({len(stats)} runs)"),
+        (0.27, f"Model hidden states\nand scores ({len(stats)} runs)"),
         (0.52, f"{families} families\nweighted stability analysis"),
         (0.77, "Parquet + HF splits\nfigures and scorecards"),
     ]
@@ -152,16 +154,23 @@ def _family_atlas(root: Path, plt: Any, primary_weighting: str) -> None:
 
 
 def _treatment_figure(root: Path, plt: Any) -> None:
-    rankings = read_table(root, "family_treatment_rankings").to_pylist()
+    connection = duckdb.connect()
+    try:
+        top = (
+            connection.execute(
+                """SELECT family_id, candidate_id, candidate_name, raw_score_mean FROM read_parquet(?)
+            WHERE candidate_kind = 'drug' AND association_status LIKE 'new_%' AND unflagged
+            ORDER BY raw_score_mean DESC, family_id, candidate_id LIMIT 20""",
+                [str(root / TABLE_PATHS["family_treatment_rankings"])],
+            )
+            .fetch_arrow_table()
+            .to_pylist()
+        )
+    finally:
+        connection.close()
     predictions = read_table(root, "calibration_predictions").to_pylist()
     metrics = read_table(root, "calibration_metrics").to_pylist()
     figure, axes = plt.subplots(1, 3, figsize=(12, 4.2))
-    novel = [
-        row
-        for row in rankings
-        if row["candidate_kind"] == "drug" and row["association_status"].startswith("new_") and row["unflagged"]
-    ]
-    top = sorted(novel, key=lambda row: (-row["raw_score_mean"], row["family_id"], row["candidate_id"]))[:20]
     top.reverse()
     axes[0].barh(
         [f"{row['family_id'].replace('CED:Family_', 'F')}: {row['candidate_name'][:22]}" for row in top],

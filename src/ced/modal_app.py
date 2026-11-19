@@ -8,7 +8,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import uuid4
 
 import modal
@@ -28,6 +28,9 @@ from ced.modal_plan import (
     validate_training_resume,
 )
 from ced.preflight import require_cpu_worker, require_modal_credentials
+
+if TYPE_CHECKING:
+    from ced.model.training import TextStore
 
 
 class TextCache(Protocol):
@@ -237,6 +240,7 @@ def create_app(
             config_sha256=payload["config_sha256"],
             device=payload.get("device", "cuda"),
             batch_size=payload.get("batch_size", 4096),
+            text_store=payload.get("text_store", "host_fp32"),
         )
         volume.commit()
         return report
@@ -487,6 +491,7 @@ def inference_remote(
     assume_yes: bool = False,
     batch_size: int = 4096,
     score: bool = True,
+    text_store: TextStore = "host_fp32",
 ) -> Path:
     """Run one seed on Modal, then leave validated immutable outputs and stats on this machine."""
     from ced.kg.audit import validate_checksums
@@ -519,6 +524,8 @@ def inference_remote(
         stats = json.loads((output / "inference-stats.json").read_text())
         if stats.get("checkpoint_sha256") != sha256_file(checkpoint):
             raise ValueError("cached inference belongs to a different checkpoint")
+        if stats.get("text_store", "host_fp32") != text_store:
+            raise ValueError("cached inference uses a different text-store placement")
         if stats.get("request_sha256") != sha256_file(requests) or stats.get(
             "calibration_request_sha256"
         ) != sha256_file(calibration):
@@ -548,6 +555,7 @@ def inference_remote(
                         "run_id": run,
                         "config_sha256": metadata["config_hash"],
                         "batch_size": batch_size,
+                        "text_store": text_store,
                     },
                 )
         for name in ("checkpoint.pt", "checkpoint.sha256", "checkpoint.json"):

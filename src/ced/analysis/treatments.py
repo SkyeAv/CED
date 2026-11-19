@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -22,11 +24,19 @@ from ced.model.inference import REQUEST_SCHEMA
 
 
 @dataclass(frozen=True)
+class CandidateRequestPlan:
+    subjects: list[dict[str, Any]]
+    ced: dict[str, Any]
+    families: list[dict[str, Any]]
+    predicates: list[tuple[str, int]]
+
+
+@dataclass(frozen=True)
 class TreatmentInputs:
     candidates: list[dict[str, Any]]
     observed: list[dict[str, Any]]
     exclusions: list[dict[str, Any]]
-    requests: list[dict[str, Any]]
+    request_plan: CandidateRequestPlan
     calibration_requests: list[dict[str, Any]]
 
 
@@ -87,6 +97,23 @@ def _request(
     }
 
 
+def candidate_request_batches(plan: CandidateRequestPlan, batch_size: int = 65_536) -> Iterator[pa.Table]:
+    """Generate the complete frozen candidate universe without a full Python-row materialization."""
+    if batch_size < 1:
+        raise ValueError("candidate request batch size must be positive")
+
+    def rows() -> Iterator[dict[str, Any]]:
+        for subject in plan.subjects:
+            for predicate, relation_id in plan.predicates:
+                yield _request("candidate", subject, predicate, plan.ced, None, relation_id, label=-1)
+                for family in plan.families:
+                    yield _request("candidate", subject, predicate, plan.ced, family, relation_id, label=-1)
+
+    iterator = rows()
+    while batch := list(islice(iterator, batch_size)):
+        yield pa.Table.from_pylist(batch, schema=REQUEST_SCHEMA)
+
+
 def build_treatment_inputs(
     statements: pa.Table,
     entities: pa.Table,
@@ -100,8 +127,7 @@ def build_treatment_inputs(
     """Freeze candidates, evidence, regulatory flags, and qualifier-aware held-out negatives."""
     if not settings.ced_entity_id:
         raise ValueError("analysis.ced_entity_id must be configured before treatment inference")
-    entity_rows = entities.to_pylist()
-    entity_by_id = {row["id"]: row for row in entity_rows}
+    entity_by_id = {row["id"]: row for row in entities.to_pylist()}
     if settings.ced_entity_id not in entity_by_id:
         raise ValueError(f"CED entity is absent from prepared entities: {settings.ced_entity_id}")
     ced = entity_by_id[settings.ced_entity_id]
@@ -118,7 +144,7 @@ def build_treatment_inputs(
         row for row in canonical if row["object"] == settings.ced_entity_id and row["predicate"] in predicates
     ]
     candidate_rows: dict[str, dict[str, Any]] = {}
-    for row in entity_rows:
+    for row in entity_by_id.values():
         kind = _candidate_kind(row.get("categories") or [], settings)
         if kind is not None:
             candidate_rows[row["id"]] = {"entity": row, "candidate_kind": kind}
@@ -195,25 +221,12 @@ def build_treatment_inputs(
                 else "not_flagged_in_available_evidence",
             }
         )
-    requests: list[dict[str, Any]] = []
-    for candidate_id in sorted(candidate_rows):
-        subject = candidate_rows[candidate_id]["entity"]
-        for predicate in predicates:
-            requests.append(
-                _request("candidate", subject, predicate, ced, None, relation_by_id[predicate]["idx"], label=-1)
-            )
-            for family in expected_families:
-                requests.append(
-                    _request(
-                        "candidate",
-                        subject,
-                        predicate,
-                        ced,
-                        entity_by_id[family],
-                        relation_by_id[predicate]["idx"],
-                        label=-1,
-                    )
-                )
+    request_plan = CandidateRequestPlan(
+        subjects=[candidate_rows[candidate_id]["entity"] for candidate_id in sorted(candidate_rows)],
+        ced=ced,
+        families=[entity_by_id[family] for family in expected_families],
+        predicates=[(predicate, relation_by_id[predicate]["idx"]) for predicate in predicates],
+    )
     topology_by_id = {row["statement_id"]: row for row in topology.to_pylist()}
     known_pairs = {(row["subject"], row["predicate"]) for row in observed}
     calibration: list[dict[str, Any]] = []
@@ -268,21 +281,30 @@ def build_treatment_inputs(
                     suffix="frozen-negative",
                 )
             )
-    return TreatmentInputs(candidates, observed, exclusions, requests, calibration)
+    return TreatmentInputs(candidates, observed, exclusions, request_plan, calibration)
 
 
 def aggregate_rankings(
-    run_scores: dict[str, pa.Table],
+    run_scores: dict[str, pa.Table | Path],
     candidates: list[dict[str, Any]],
     observed: list[dict[str, Any]],
     exclusions: list[dict[str, Any]],
     settings: AnalysisSettings,
+    *,
+    memory_limit: str = "4GB",
+    threads: int = 4,
+    temp_directory: Path | None = None,
 ) -> RankingOutputs:
     """Aggregate seed uncertainty and rank by mean raw score using bounded DuckDB queries."""
     if not run_scores:
         raise ValueError("at least one inference score table is required")
     connection = duckdb.connect()
     try:
+        connection.execute("SET memory_limit=?", [memory_limit])
+        connection.execute("SET threads=?", [threads])
+        if temp_directory is not None:
+            temp_directory.mkdir(parents=True, exist_ok=True)
+            connection.execute("SET temp_directory=?", [str(temp_directory)])
         connection.register("candidate_metadata", pa.Table.from_pylist(candidates, schema=CANDIDATE_SCHEMA))
         connection.register("evidence", pa.Table.from_pylist(observed, schema=OBSERVED_ASSOCIATION_SCHEMA))
         connection.register("safety", pa.Table.from_pylist(exclusions, schema=EXCLUSION_SCHEMA))
@@ -296,9 +318,16 @@ def aggregate_rankings(
         )
         unions = []
         for index, (run_id, scores) in enumerate(sorted(run_scores.items())):
-            if set(scores.column("run_id").to_pylist()) - {run_id}:
+            if isinstance(scores, Path):
+                escaped = str(scores).replace("'", "''")
+                connection.execute(f"CREATE TEMP VIEW scores_{index} AS SELECT * FROM read_parquet('{escaped}')")
+            else:
+                connection.register(f"scores_{index}", scores)
+            observed_runs = {
+                row[0] for row in connection.execute(f"SELECT DISTINCT run_id FROM scores_{index}").fetchall()
+            }
+            if observed_runs - {run_id}:
                 raise ValueError(f"score table run_id does not match {run_id}")
-            connection.register(f"scores_{index}", scores)
             unions.append(
                 f"""SELECT s.*, c.candidate_name, c.candidate_kind,
                 c.approval_status, c.approved_indications, c.safety_status,
@@ -306,10 +335,10 @@ def aggregate_rankings(
                                    ORDER BY s.raw_score DESC, s.subject) AS seed_rank
                 FROM scores_{index} s JOIN candidate_metadata c ON s.subject = c.candidate_id"""
             )
-        connection.register("all_scores", connection.execute(" UNION ALL ".join(unions)).fetch_arrow_table())
         ced_literal = settings.ced_entity_id.replace("'", "''")
         ranking = connection.execute(
-            f"""WITH aggregated AS (
+            f"""WITH all_scores AS ({" UNION ALL ".join(unions)}),
+            aggregated AS (
                 SELECT s.context_id AS family_id, s.predicate, s.subject AS candidate_id,
                     any_value(s.object) AS ced_id, any_value(s.candidate_name) AS candidate_name,
                     any_value(s.candidate_kind) AS candidate_kind, any_value(s.approval_status) AS approval_status,
@@ -350,10 +379,11 @@ def aggregate_rankings(
         ranking = ranking.select(RANKING_SCHEMA.names).cast(RANKING_SCHEMA)
         connection.register("ranked", ranking)
         global_rows = connection.execute(
-            "SELECT * FROM ranked WHERE family_id IS NULL ORDER BY predicate, rank"
+            "SELECT * FROM ranked WHERE family_id IS NULL ORDER BY predicate, rank, candidate_kind, candidate_id"
         ).fetch_arrow_table()
         family_rows = connection.execute(
-            "SELECT * FROM ranked WHERE family_id IS NOT NULL ORDER BY family_id, predicate, rank"
+            """SELECT * FROM ranked WHERE family_id IS NOT NULL
+            ORDER BY family_id, predicate, rank, candidate_kind, candidate_id"""
         ).fetch_arrow_table()
         novel = connection.execute(
             """WITH shortlist AS (

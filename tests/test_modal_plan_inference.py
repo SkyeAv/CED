@@ -56,7 +56,6 @@ class FakeRunner:
 def artifacts(root: Path) -> dict[str, str]:
     root.mkdir()
     pq.write_table(pa.Table.from_pylist([], schema=NODE_EMBEDDING_SCHEMA), root / "node-embeddings.parquet")
-    (root / "z_node.safetensors").write_bytes(b"safe")
     pq.write_table(pa.Table.from_pylist([], schema=RESULT_SCHEMA), root / "scores.parquet")
     pq.write_table(pa.Table.from_pylist([], schema=RESULT_SCHEMA), root / "calibration-scores.parquet")
     atomic_write_json(root / "inference-stats.json", {"remote_wall_seconds": 0.01})

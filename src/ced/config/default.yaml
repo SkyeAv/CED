@@ -75,7 +75,7 @@ analysis:
   ced_entity_id: ${CED_ENTITY_ID:-}
   expected_families: 24
   minimum_model_seeds: 5
-  cluster_ks: [2, 3, 4]
+  cluster_ks: [4, 5, 6, 7, 8, 9, 10, 11, 12]
   cluster_initializations: 50
   cluster_max_iterations: 300
   bootstrap_resamples: 100
@@ -83,6 +83,8 @@ analysis:
   primary_weighting: n
   top_candidates: 10
   score_batch_size: 4096
+  inference_backend: ${CED_INFERENCE_BACKEND:-modal}
+  inference_text_store: ${CED_INFERENCE_TEXT_STORE:-host_fp32}
   datamap_neighbors: 5
   calibration_min_positives: 20
   calibration_min_negatives: 20
@@ -92,7 +94,7 @@ analysis:
   procedure_categories: [biolink:Treatment, biolink:ClinicalIntervention, biolink:Procedure, biolink:SurgicalProcedure]
   approval_predicates: [biolink:approved_for, biolink:approved_to_treat]
   approval_sources: [drug-approvals]
-  require_semantic_features: true
+  require_semantic_features: ${CED_REQUIRE_SEMANTIC_FEATURES:-true}
 publication_embeddings:
   repo_id: glusman-team/medcpt-ae
   revision: 3c923644c682a9664f1409ce07ae4e78b622bcf5

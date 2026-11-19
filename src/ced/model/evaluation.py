@@ -12,6 +12,7 @@ import torch  # pyright: ignore[reportMissingImports]
 from ced.acquisition.base import atomic_write_json
 from ced.model.negatives import TypedPools, typed_pools
 from ced.model.schemas import TensorRef
+from ced.model.scoring import load_scoring_state
 from ced.model.training import Device, RelationalAutoencoder, build_model, persisted_edge_type_count, resolve_device
 
 Ranking = Literal["exact", "sampled"]
@@ -184,7 +185,9 @@ def evaluate_dataset(
     message_statements = torch.cat((train_statements, train_statements)).to(resolved)
     model = build_model(document, root, edge_type_count, seed).to(resolved)
     if checkpoint is not None:
-        model.load_state_dict(torch.load(checkpoint, map_location=resolved, weights_only=True)["state"])
+        restored = torch.load(checkpoint, map_location="cpu", weights_only=True)["state"]
+        load_scoring_state(model, restored)
+        del restored
     model.eval()
     entity_ids = torch.arange(int(document["entities"]), device=resolved)
     with torch.no_grad():

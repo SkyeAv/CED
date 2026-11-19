@@ -53,7 +53,7 @@ def test_sync_rsyncs_with_excludes_and_optionally_installs(tmp_path: Path, monke
     sync(runtime(tmp_path), install=True)
     installs = [command for command in calls if command[0] == "ssh" and "uv sync" in command[2]]
     assert len(installs) == 1
-    assert "uv sync --frozen --group dev --all-extras" in installs[0][2]
+    assert "uv sync --frozen --group dev --all-extras --no-extra local-gpu" in installs[0][2]
 
 
 def test_sync_refuses_to_run_as_remote_worker(monkeypatch: pytest.MonkeyPatch) -> None:

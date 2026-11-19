@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Literal
 
 import pyarrow.parquet as pq
 import pytest
@@ -14,11 +15,13 @@ from ced.config.models import TextEncodingSettings
 from ced.model.encoding import encode_dataset_text
 
 
+@pytest.mark.parametrize("backend", ["modal", "local"])
 def test_end_to_end_analysis_reuses_inference_and_figure_inputs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: Literal["modal", "local"]
 ) -> None:
     runtime, dataset = prepared_dataset(tmp_path, monkeypatch)
     runtime.text_encoding = TextEncodingSettings(provider="random", dimension=8, batch_size=2)
+    runtime.analysis.inference_backend = backend
     monkeypatch.setattr("ced.model.encoding.require_cpu_worker", lambda runtime: None)
     encode_dataset_text(runtime, dataset.name)
     document = json.loads((dataset / "manifest.json").read_text())
@@ -31,10 +34,12 @@ def test_end_to_end_analysis_reuses_inference_and_figure_inputs(
     calls = []
 
     def record_inference(runtime, run_id, analysis_root, **kwargs):
+        assert kwargs["text_store"] == "host_fp32"
         calls.append(run_id)
         return fake_inference(runtime, run_id, analysis_root, **kwargs)
 
-    monkeypatch.setattr("ced.modal_app.inference_remote", record_inference)
+    target = "ced.local_inference.inference_local" if backend == "local" else "ced.modal_app.inference_remote"
+    monkeypatch.setattr(target, record_inference)
     monkeypatch.setattr("ced.preflight.require_cpu_worker", lambda runtime: None)
     root = analyze(runtime, ["run-b", "run-a"], analysis_id="ab-test", assume_yes=True)
     assert sorted(calls) == ["run-a", "run-b"]

@@ -11,7 +11,19 @@ from analysis_support import prepared_dataset, score_requests
 from ced.analysis.calibration import apply_ranking_calibration, calibrate, fit_platt
 from ced.analysis.io import read_table
 from ced.analysis.scorecards import personalization_metrics, scorecard_rows, write_scorecards
-from ced.analysis.treatments import aggregate_rankings, build_treatment_inputs, write_rankings
+from ced.analysis.treatments import (
+    aggregate_rankings,
+    build_treatment_inputs,
+    candidate_request_batches,
+    write_rankings,
+)
+from ced.model.inference import write_request_batches
+
+
+def request_table(result) -> pa.Table:
+    batches = list(candidate_request_batches(result.request_plan, batch_size=7))
+    assert all(batch.num_rows <= 7 for batch in batches)
+    return pa.concat_tables(batches)
 
 
 def treatment_inputs(runtime, dataset):
@@ -32,7 +44,7 @@ def test_frozen_candidates_requests_regulatory_and_negative_rules(
     runtime, dataset = prepared_dataset(tmp_path, monkeypatch)
     result = treatment_inputs(runtime, dataset)
     assert len(result.candidates) == 6
-    assert len(result.requests) == 6 * 2 * (1 + 4)
+    assert request_table(result).num_rows == 6 * 2 * (1 + 4)
     assert len(result.observed) == 6
     assert {row["label"] for row in result.calibration_requests} == {0, 1}
     assert sum(row["label"] == 1 for row in result.calibration_requests) == 4
@@ -58,7 +70,7 @@ def test_aggregate_rankings_preserves_predicates_scopes_novelty_and_procedures(
 ) -> None:
     runtime, dataset = prepared_dataset(tmp_path, monkeypatch)
     result = treatment_inputs(runtime, dataset)
-    requests = pa.Table.from_pylist(result.requests)
+    requests = request_table(result)
     outputs = aggregate_rankings(
         {"run-a": score_requests(requests, "run-a"), "run-b": score_requests(requests, "run-b")},
         result.candidates,
@@ -95,6 +107,39 @@ def test_aggregate_rankings_preserves_predicates_scopes_novelty_and_procedures(
     assert read_table(tmp_path, "family_scorecards").num_rows == len(cards)
     assert len(list((tmp_path / "treatments/scorecards").glob("*.md"))) == 4
     assert "not clinical-benefit probabilities" in (tmp_path / "treatments/scorecards/CED-Family-1.md").read_text()
+    for run_id in ("run-a", "run-b"):
+        pq.write_table(score_requests(requests, run_id), tmp_path / f"{run_id}.parquet")
+    from_paths = aggregate_rankings(
+        {run_id: tmp_path / f"{run_id}.parquet" for run_id in ("run-a", "run-b")},
+        result.candidates,
+        result.observed,
+        result.exclusions,
+        runtime.analysis,
+        temp_directory=tmp_path / "spill",
+    )
+    assert from_paths.global_rankings.equals(outputs.global_rankings)
+    assert from_paths.family_rankings.equals(outputs.family_rankings)
+    assert from_paths.novel.equals(outputs.novel)
+    assert from_paths.procedures.equals(outputs.procedures)
+
+
+def test_request_and_path_validation_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime, dataset = prepared_dataset(tmp_path, monkeypatch)
+    result = treatment_inputs(runtime, dataset)
+    with pytest.raises(ValueError, match="batch size must be positive"):
+        list(candidate_request_batches(result.request_plan, batch_size=0))
+    with pytest.raises(ValueError, match="does not match REQUEST_SCHEMA"):
+        write_request_batches(tmp_path / "invalid.parquet", [pa.table({"unexpected": [1]})])
+    stale_path = tmp_path / "stale.parquet"
+    pq.write_table(score_requests(request_table(result), "another-run"), stale_path)
+    with pytest.raises(ValueError, match="score table run_id does not match run-a"):
+        aggregate_rankings(
+            {"run-a": stale_path},
+            result.candidates,
+            result.observed,
+            result.exclusions,
+            runtime.analysis,
+        )
 
 
 def test_calibration_insufficient_support_stays_null(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -131,8 +176,8 @@ def test_platt_fit_covariance_and_fitted_test_metrics(tmp_path: Path, monkeypatc
     assert len(outputs.bins) == len(outputs.fits) * 2 * runtime.analysis.calibration_bins
     rankings = aggregate_rankings(
         {
-            "run-a": score_requests(pa.Table.from_pylist(result.requests), "run-a"),
-            "run-b": score_requests(pa.Table.from_pylist(result.requests), "run-b"),
+            "run-a": score_requests(request_table(result), "run-a"),
+            "run-b": score_requests(request_table(result), "run-b"),
         },
         result.candidates,
         result.observed,

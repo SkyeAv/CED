@@ -22,7 +22,6 @@ dependencies = [
   "scikit-learn>=1.7",
   "scipy>=1.15",
   "tablassert==22.3.0",
-  "torch>=2.6",
   "umap-learn>=0.6,<0.7",
   "zstandard>=0.23",
 ]
@@ -30,6 +29,9 @@ dependencies = [
 [project.optional-dependencies]
 model = ["torch-geometric>=2.7"]
 text = ["pillow>=11", "sentence-transformers>=6.1,<7", "transformers>=5.18,<6"]
+# CUDA 12.8 supports the laptop RTX 5070 Ti (sm_120). Disable the cpu group when
+# selecting this extra: uv sync --no-group cpu --extra local-gpu.
+local-gpu = ["torch>=2.7.1"]
 
 [project.scripts]
 ced = "ced:main"
@@ -39,6 +41,8 @@ requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
+# Keep torch out of unconditional dependencies so uv can fork its CPU/CUDA index.
+cpu = ["torch>=2.6"]
 dev = [
   "prek>=0.3",
   "pyright>=1.1.400",
@@ -50,14 +54,24 @@ dev = [
 ]
 
 [tool.uv]
+default-groups = ["cpu", "dev"]
+conflicts = [[{ group = "cpu" }, { extra = "local-gpu" }]]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
 [tool.uv.sources]
-torch = [{ index = "pytorch-cpu" }]
+torch = [
+  { index = "pytorch-cpu", group = "cpu" },
+  { index = "pytorch-cu128", extra = "local-gpu" },
+]
 
 [tool.ruff]
 line-length = 120
@@ -82,7 +96,7 @@ venv = ".venv"
 testpaths = ["tests"]
 markers = [
   "network: explicit bounded network integration",
-  "gpu: explicit Modal GPU integration",
+  "gpu: explicit local or Modal GPU integration",
   "fullmap: requires the existing wenceslaus fullmap",
   "perf: fixed-workload performance benchmarks, excluded from the default gate",
 ]
