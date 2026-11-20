@@ -2,17 +2,21 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from ced.acquisition.base import sha256_file
+from ced.kg.adapters.tablassert import TablassertAdapter
 from ced.kg.curation_audit import (
     HpoRecord,
     PhenotypeSlot,
     PhenotypeUse,
     audit_phenotypes,
+    curated_phenotype_slots,
     read_cached_hpo_labels,
     read_snapshot_phenotypes,
 )
@@ -74,6 +78,39 @@ def test_ambiguous_synonym_and_disagreeing_local_labels_remain_unresolved() -> N
     assert rows[0]["reason"] == "ambiguous_exact_match"
     assert rows[1]["reason"] == "conflicting_or_unmatched_source_labels"
     assert rows[0]["exact_candidate_ids"] == ["HP:0000001", "HP:0000002"]
+
+
+def test_duplicate_labels_and_invalid_local_mapping_status_fail_closed() -> None:
+    terms = [HpoRecord("HP:0000001", "Shared", 1), HpoRecord("HP:0000002", "Shared", 2)]
+    observations = [PhenotypeUse(SLOT, "biolink:has_phenotype", "CED:duplicate", "shared", "unresolved_local")]
+    rows = audit_phenotypes(observations, terms, source_url=SOURCE)
+    assert rows[0]["reason"] == "ambiguous_exact_match"
+    assert rows[0]["exact_candidate_ids"] == ["HP:0000001", "HP:0000002"]
+    assert rows[0]["proposal"] is None
+    invalid = [PhenotypeUse(SLOT, "biolink:has_phenotype", "CED:invalid", "Shared", "fullmap")]
+    with pytest.raises(ValueError, match="unexpected local phenotype mapping status"):
+        audit_phenotypes(invalid, terms, source_url=SOURCE)
+
+
+def test_curated_slots_include_has_phenotype_subject_without_category_hint() -> None:
+    annotations = [
+        SimpleNamespace(annotation=name, encoding=value)
+        for name, value in {
+            "ced_original_predicate": "has_phenotype",
+            "ced_source_config": SLOT.table,
+            "ced_section_index": SLOT.section,
+        }.items()
+    ]
+    statement = SimpleNamespace(
+        subject=SimpleNamespace(prioritize=[], method="value", encoding="Phenotype subject"),
+        object=SimpleNamespace(prioritize=[], method="value", encoding="Disease object"),
+    )
+    section = SimpleNamespace(tcode=SimpleNamespace(annotations=annotations, statement=statement))
+    adapter = cast(TablassertAdapter, SimpleNamespace(sections=lambda: (None, [section])))
+    slots = curated_phenotype_slots(adapter)
+    subject = PhenotypeSlot(SLOT.table, SLOT.section, "subject")
+    object_slot = PhenotypeSlot(SLOT.table, SLOT.section, "object")
+    assert slots == {subject: "Phenotype subject", object_slot: "Disease object"}
 
 
 def test_cached_kgx_does_not_promote_xrefs_or_unscoped_synonyms(tmp_path: Path) -> None:
@@ -146,3 +183,6 @@ def test_snapshot_reconciles_curated_sections_and_includes_indications(tmp_path:
         read_snapshot_phenotypes(tmp_path, {SLOT: "A label", PhenotypeSlot(SLOT.table, "9", "object"): "Missing"})
     with pytest.raises(ValueError, match="label mismatch"):
         read_snapshot_phenotypes(tmp_path, {SLOT: "Different label"})
+    subject = PhenotypeSlot(SLOT.table, "1", "subject")
+    with pytest.raises(ValueError, match="missing CED phenotype lineage"):
+        read_snapshot_phenotypes(tmp_path, {subject: "Missing subject lineage"})

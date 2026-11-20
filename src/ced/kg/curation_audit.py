@@ -17,7 +17,6 @@ from ced.kg.adapters.tablassert import TablassertAdapter
 
 HP_ID = re.compile(r"HP:[0-9]{7}\Z")
 PHENOTYPE = "biolink:PhenotypicFeature"
-HAS_PHENOTYPE = "biolink:has_phenotype"
 type Endpoint = Literal["subject", "object"]
 type MatchBasis = Literal["label", "exact_synonym"]
 _ENDPOINTS: tuple[Endpoint, Endpoint] = ("subject", "object")
@@ -122,8 +121,9 @@ def curated_phenotype_slots(adapter: TablassertAdapter) -> dict[PhenotypeSlot, s
         statement = tcode.statement
         for endpoint in _ENDPOINTS:
             value = getattr(statement, endpoint)
-            if "PhenotypicFeature" not in (value.prioritize or []) and not (
-                endpoint == "object" and annotations["ced_original_predicate"] == "has_phenotype"
+            if (
+                "PhenotypicFeature" not in (value.prioritize or [])
+                and annotations["ced_original_predicate"] != "has_phenotype"
             ):
                 continue
             slot = PhenotypeSlot(str(annotations["ced_source_config"]), str(annotations["ced_section_index"]), endpoint)
@@ -170,7 +170,7 @@ def read_snapshot_phenotypes(snapshot: Path, slots: Mapping[PhenotypeSlot, str])
             _ENDPOINTS, (subject, obj), (subject_text, object_text), (subject_status, object_status), strict=True
         ):
             slot = PhenotypeSlot(table, section, endpoint)
-            if entity not in typed and slot not in slots and not (endpoint == "object" and predicate == HAS_PHENOTYPE):
+            if entity not in typed and slot not in slots:
                 continue
             if not table or not section or not label or not status:
                 raise ValueError(f"missing CED phenotype lineage: {slot}, {entity}")
@@ -259,6 +259,6 @@ def audit_phenotypes(
 
 
 def audit_counts(entries: Iterable[AuditEntry]) -> dict[str, int]:
-    """Include zeros explicitly so no proposal is not confused with a skipped audit."""
+    """Include zeros explicitly so an empty proposal set is not confused with a skipped audit."""
     counts = Counter(row["status"] for row in entries)
     return {status: counts[status] for status in ("resolved", "proposed", "unresolved")}
