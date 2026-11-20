@@ -32,7 +32,7 @@ def _int_ref(root: Path, name: str, values: np.ndarray) -> dict[str, object]:
     """Write one int tensor and return its manifest-ready reference."""
     path = root / name
     write_tensor(path, values)
-    return TensorRef(path=name, dtype="int64", shape=list(values.shape), sha256=sha256_file(path)).model_dump(
+    return TensorRef(path=name, dtype=str(values.dtype), shape=list(values.shape), sha256=sha256_file(path)).model_dump(
         mode="json"
     )
 
@@ -150,6 +150,23 @@ def test_gathered_means_match_the_underlying_vectors(tmp_path: Path, monkeypatch
     assert means[0].numpy() == pytest.approx(expected_owner_zero)
     assert means[1].numpy() == pytest.approx(np.arange(4, dtype=np.float32) + 100.0)
     assert torch.equal(means[2], torch.zeros(DIMENSION))
+
+
+def test_statement_exclusions_remove_degrees_in_every_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    provider, _ = build_provider(tmp_path, monkeypatch)
+    assert provider._degrees(torch.device("cpu")).tolist() == [1.0, 2.0, 1.0]
+
+    provider.set_statement_exclusions([1])
+    assert provider._degrees(torch.device("cpu")).tolist() == [1.0, 1.0, 0.0]
+    provider.degree_scope = "all"
+    assert provider._degrees(torch.device("cpu")).tolist() == [1.0, 1.0, 0.0]
+
+    provider.set_statement_exclusions([])
+    assert provider._degrees(torch.device("cpu")).tolist() == [1.0, 2.0, 1.0]
+    with pytest.raises(ValueError, match="outside the dataset"):
+        provider.set_statement_exclusions([-1])
+    with pytest.raises(ValueError, match="outside the dataset"):
+        provider.set_statement_exclusions([2])
 
 
 def test_class_role_is_selected_separately(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -14,6 +14,7 @@ from ced.config.models import RuntimeConfig
 from ced.kg.audit import validate_checksums
 from ced.local_training import require_gpu_worker
 from ced.modal_plan import validate_checkpoint
+from ced.model.clinical_background import ClinicalExclusion
 from ced.model.inference import infer_dataset
 from ced.model.training import TextStore
 
@@ -43,6 +44,11 @@ def inference_local(
     if config.get("checkpoint_sha256", digest) != digest:
         raise ValueError("inference checkpoint differs from its registered run configuration")
     root = runtime.artifact_path("datasets", config["dataset"])
+    exclusion_path = config.get("clinical_exclusion")
+    exclusion = ClinicalExclusion.read(Path(exclusion_path), root) if exclusion_path else None
+    if exclusion is not None and config.get("statement_exclusion_sha256") != exclusion.exclusion_sha256:
+        raise ValueError("inference clinical exclusion differs from its registered run configuration")
+    include_publications = bool(config.get("include_publications", True))
     requests = analysis_root / ("inputs/scoring-requests.parquet" if score else "inputs/empty-requests.parquet")
     calibration = analysis_root / (
         "inputs/calibration-requests.parquet" if score else "inputs/empty-calibration-requests.parquet"
@@ -59,6 +65,11 @@ def inference_local(
             raise ValueError("cached inference belongs to different frozen scoring requests")
         if stats.get("text_store") != text_store or stats.get("device") != device:
             raise ValueError("cached inference uses a different device or text-store placement")
+        if (
+            stats.get("statement_exclusion_sha256") != (exclusion.exclusion_sha256 if exclusion else None)
+            or stats.get("include_publications", True) != include_publications
+        ):
+            raise ValueError("cached inference uses different background-graph features")
         validate_checksums(output, stats["artifact_sha256"])
         return output
 
@@ -78,6 +89,8 @@ def inference_local(
             device=device,
             batch_size=batch_size,
             text_store=text_store,
+            excluded_statement_ids=exclusion.statement_ids if exclusion is not None else None,
+            include_publications=include_publications,
         )
         checksums = stats["checksums"]
         stats["local_download_seconds"] = 0.0

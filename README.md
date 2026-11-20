@@ -66,6 +66,20 @@ ced publish --snapshot <snapshot-id>
 ced publish --dataset <dataset-id>
 ```
 
+### Leak-free local background training
+
+For the loop-2 background-graph encoder, use the local wenceslaus entry point rather than Modal. The exclusion artifact is derived from the validated clinical group index and binds the dataset, topology, group-index, and statement-position hashes. All listed clinical statements are removed from supervision, message passing, and degree features; candidate query targets remain scoreable. The checkpoint records the exclusion hash and refuses resume or inference with different options.
+
+```sh
+python -m ced.local_training <dataset-id> \
+  --clinical-exclusion <clinical-exclusion.json> --threads 4
+# Optional independent feature ablation:
+python -m ced.local_training <dataset-id> \
+  --clinical-exclusion <clinical-exclusion.json> --without-publications --threads 4
+```
+
+`--without-publications` disables publication features without changing clinical exclusions. The local inference wrapper reads the registered exclusion artifact and publication setting from `run-config.json`; it rejects stale cached embeddings or scores produced with different background inputs.
+
 `ced check` runs the full remote gate: `uv lock --check`, Ruff, Pyright, pytest, and strict YAML lint. The gate runs pytest with four xdist workers and one thread per worker, excludes `network`, `gpu`, `fullmap`, and `perf` tests by default, and fails below 90% coverage of `src/ced` (`pytest-cov`, configured in `pyproject.toml`); use `uv run pytest -n 0` remotely for serial debugging. The prek pre-push hook runs this gate on wenceslaus. On the laptop, run `ced check` first and use `git push --no-verify` so no check executes locally.
 
 ## Acquisition and concurrency

@@ -121,6 +121,35 @@ def _qualifier_values(statement: ClinicalStatement) -> frozenset[str]:
     return frozenset(values)
 
 
+def qualifier_items(statement: ClinicalStatement) -> frozenset[tuple[str, str]]:
+    """Flatten scalar qualifier values with their typed keys for feature providers."""
+    try:
+        payload = json.loads(statement.qualifiers_json or "{}")
+    except json.JSONDecodeError as error:
+        raise ValueError(f"invalid qualifiers_json for {statement.statement_id}") from error
+    if not isinstance(payload, dict):
+        raise ValueError(f"qualifiers_json must contain an object for {statement.statement_id}")
+    items: set[tuple[str, str]] = set()
+
+    def collect(key: str, value: object) -> None:
+        if isinstance(value, str):
+            items.add((key, value))
+        elif isinstance(value, bool):
+            items.add((key, "true" if value else "false"))
+        elif isinstance(value, int | float) and math.isfinite(value):
+            items.add((key, str(value)))
+        elif isinstance(value, list):
+            for item in value:
+                collect(key, item)
+        elif isinstance(value, dict):
+            for child_key, item in value.items():
+                collect(f"{key}.{child_key}" if key else child_key, item)
+
+    for key, value in payload.items():
+        collect(key, value)
+    return frozenset(items)
+
+
 def _qualifier_groups(statement: ClinicalStatement) -> frozenset[str]:
     """Return only explicit clinical population qualifiers, never arbitrary labels."""
     try:
@@ -189,7 +218,8 @@ def build_targets(statements: Iterable[ClinicalStatement]) -> list[ProfileTarget
     return [ProfileTarget(*key, tuple(sorted(predicates)), fold) for key, (predicates, fold) in sorted(grouped.items())]
 
 
-def _masks_statement(statement: ClinicalStatement, masked: ProfileTarget) -> bool:
+def statement_is_masked(statement: ClinicalStatement, masked: ProfileTarget) -> bool:
+    """Canonical strict (group, object) mask used by every clinical feature source."""
     if masked.object in {statement.subject, statement.object}:
         return True
     if masked.kind == "treatment" and masked.group_id in _qualifier_groups(statement):
@@ -220,7 +250,7 @@ def profile_features(
     for statement in statements:
         if statement.group_id != group_id and group_id not in _qualifier_groups(statement):
             continue
-        if masked is not None and _masks_statement(statement, masked):
+        if masked is not None and statement_is_masked(statement, masked):
             continue
         if statement.subject == group_id:
             feature = f"out|{statement.predicate}|{statement.object}"
@@ -232,6 +262,15 @@ def profile_features(
             feature = f"absent|{feature}"
         features.add(feature)
     return frozenset(features)
+
+
+def statement_in_group(statement: ClinicalStatement, group_id: str) -> bool:
+    return statement.group_id == group_id or group_id in _qualifier_groups(statement)
+
+
+def clinical_group_statements(statements: Iterable[ClinicalStatement], group_id: str) -> list[ClinicalStatement]:
+    """Return direct and explicitly population-qualified rows for one clinical group."""
+    return [statement for statement in statements if statement_in_group(statement, group_id)]
 
 
 def _by_group(statements: Iterable[ClinicalStatement]) -> dict[str, list[ClinicalStatement]]:

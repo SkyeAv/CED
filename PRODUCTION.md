@@ -339,6 +339,35 @@ The independent audit is `clinical-baselines-v2-audit.json`, SHA-256
 It verifies fold identities, support, candidate counts, CI/claim logic, and
 zero final-test rows. The artifact records `test_consulted=false`.
 
+## US-016 leak-free background encoder and context features (2026-11-20)
+
+The bound exclusion artifact is
+`wenceslaus:/local_raid1/sgoetz/Code/ISB/CED/.ced/production/us016-clinical-exclusion.json`
+(SHA-256 `fab925ba7518eb4c3ff62815277f5c0d7f0c4788a5c76bba5b4c50c46898686b`).
+It selects all 62 clinical groups and 1,362 clinical statement positions from the
+validated group index; its statement-exclusion hash is
+`c718962b68ce50060152f2b840c2b84dadb327609465bd7014d428518ebe7b86`.
+
+The bounded P100 smoke used the existing Torch `2.8.0+cu126` environment, no
+network, no Modal, and no held-out evaluation. Two training batches had finite
+losses `0.7150453925132751` and `0.7171241044998169`. The independent filter
+boundary observed 24 clinical message edges before filtering and zero after;
+zero clinical positive statements remained after filtering. The checkpoint was
+verified at SHA-256 `668ba7e3a3cb238d38cbfb56f68a80adea62efbfe85a0e47fec909829a363094`.
+The smoke report is
+`wenceslaus:/local_raid1/sgoetz/Code/ISB/CED/.ced/production/encoder-smoke.json`
+(SHA-256 `7295cad524df405104e1567c44d69be810290225e07b31846a5764b055885bc5`),
+run `train-5166a4ca2b82-01a204ba395eb73f`.
+
+Production checkpoint resume was not claimed: deserialization of the measured
+547,790-entry production checkpoint was stopped after the bottleneck was
+identified. A separate synthetic P100 resume probe completed one batch and
+resumed to two with finite loss and a verified checkpoint; its report is
+`wenceslaus:/local_raid1/sgoetz/Code/ISB/CED/.ced/production/us016-tiny-resume.json`
+(SHA-256 `25276bfeb59a536ead3fa052992d2fb78a1facf8379e8303fc7234bc7eec6ecc`).
+This limitation does not change the checkpoint format or the sealed evaluation.
+No full encoder run, CV selection, or final-test read was performed.
+
 ## Compute and scientific scope
 
 The hard Modal allowance is $30. Do not change it. Record actual billing around

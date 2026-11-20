@@ -4,7 +4,7 @@ import json
 import os
 import platform
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -15,6 +15,7 @@ import torch
 
 from ced.acquisition.base import atomic_write_json, sha256_file
 from ced.kg.audit import validate_checksums
+from ced.model.clinical_background import canonical_statement_ids, statement_exclusion_hash
 from ced.model.evaluation import _full_messages
 from ced.model.schemas import DatasetManifest
 from ced.model.scoring import load_scoring_state
@@ -84,18 +85,28 @@ def _arrays(root: Path, manifest: DatasetManifest) -> dict[str, np.ndarray]:
 
 
 def _messages(
-    arrays: dict[str, np.ndarray], scope: Literal["all", "train"]
+    arrays: dict[str, np.ndarray],
+    scope: Literal["all", "train"],
+    excluded_statement_ids: Sequence[int] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, int]:
     splits = arrays["split"]
     # Descriptive inference uses every non-schema canonical statement. Schema
     # statements retain their non-message role and original zero edge features.
     selected = splits if scope == "train" else np.where(splits < 3, 0, 3)
+    selected = selected.copy()
+    excluded = canonical_statement_ids(excluded_statement_ids or [])
+    included = np.ones(len(selected), dtype=np.bool_)
+    if excluded:
+        if excluded[-1] >= len(selected):
+            raise ValueError("excluded statement id exceeds dataset tensors")
+        included[list(excluded)] = False
+        selected[list(excluded)] = 3
     edge_types = arrays["edge_type_id"].copy()
     if scope == "all":
         types = arrays["type_set_id"]
         keys = np.column_stack((types[arrays["head"]], arrays["relation_id"], types[arrays["tail"]]))
-        training_indices = np.flatnonzero(splits == 0)
-        additional_indices = np.flatnonzero((splits != 0) & (splits < 3))
+        training_indices = np.flatnonzero((splits == 0) & included)
+        additional_indices = np.flatnonzero((splits != 0) & (splits < 3) & included)
         combined = np.concatenate((training_indices, additional_indices))
         _, inverse = np.unique(keys[combined], axis=0, return_inverse=True)
         learned = np.zeros(int(inverse.max()) + 1, dtype=np.int64)
@@ -128,8 +139,9 @@ def _encode(
     device: torch.device,
     scope: Literal["all", "train"],
     expected_edge_types: int,
+    excluded_statement_ids: Sequence[int] | None = None,
 ) -> torch.Tensor:
-    edges, statements, relations, edge_types, edge_type_count = _messages(arrays, scope)
+    edges, statements, relations, edge_types, edge_type_count = _messages(arrays, scope, excluded_statement_ids)
     if edge_type_count > expected_edge_types:
         raise ValueError(
             f"{scope} inference edge type count {edge_type_count} differs from manifest count {expected_edge_types}"
@@ -271,6 +283,8 @@ def infer_dataset(
     device: str = "cuda",
     batch_size: int = 4096,
     text_store: TextStore = "host_fp32",
+    excluded_statement_ids: Sequence[int] | None = None,
+    include_publications: bool = True,
 ) -> dict[str, Any]:
     """Export hidden states and stream family-conditioned scores with no ranking on Modal."""
     started = time.perf_counter()
@@ -285,6 +299,13 @@ def infer_dataset(
     checkpoint = torch.load(selected_checkpoint, map_location="cpu", weights_only=True)
     if checkpoint["config_hash"] != config_sha256:
         raise ValueError("inference checkpoint configuration does not match its dataset")
+    excluded = canonical_statement_ids(excluded_statement_ids or [])
+    exclusion_sha256 = statement_exclusion_hash(excluded) if excluded else None
+    checkpoint_metrics = checkpoint.get("metrics", {})
+    if checkpoint_metrics.get("statement_exclusion_sha256") != exclusion_sha256:
+        raise ValueError("inference clinical exclusions do not match the training checkpoint")
+    if checkpoint_metrics.get("include_publications", True) != include_publications:
+        raise ValueError("inference publication toggle does not match the training checkpoint")
     arrays = _arrays(root, manifest)
     entities = pq.read_table(root / "entities.parquet", columns=["id", "idx"])
     relations = pq.read_table(root / "relations.parquet", columns=["id", "idx"])
@@ -299,13 +320,15 @@ def infer_dataset(
         seed=0,
         text_dtype=text_dtype,
         text_device=text_device,
+        excluded_statement_ids=excluded,
+        include_publications=include_publications,
     )
     load_scoring_state(model, checkpoint["state"])
     model.to(resolved_device)
     model.eval()
     encode_started = time.perf_counter()
-    descriptive = _encode(model, arrays, manifest.entities, resolved_device, "all", manifest.edge_type_count)
-    training = _encode(model, arrays, manifest.entities, resolved_device, "train", manifest.edge_type_count)
+    descriptive = _encode(model, arrays, manifest.entities, resolved_device, "all", manifest.edge_type_count, excluded)
+    training = _encode(model, arrays, manifest.entities, resolved_device, "train", manifest.edge_type_count, excluded)
     dimension = int(checkpoint["state"]["decoder.projection.weight"].shape[1])
     if descriptive.shape != (manifest.entities, dimension) or training.shape != (manifest.entities, dimension):
         raise ValueError("checkpoint dimension does not match exported z_node")
@@ -369,6 +392,9 @@ def infer_dataset(
         "calibration_request_sha256": sha256_file(calibration_request_path),
         "device": str(resolved_device),
         "text_store": text_store,
+        "excluded_statement_ids": len(excluded),
+        "statement_exclusion_sha256": exclusion_sha256,
+        "include_publications": include_publications,
         "torch_version": torch.__version__,
         "python_version": platform.python_version(),
         "entities": manifest.entities,

@@ -34,6 +34,7 @@ from ced.acquisition.base import atomic_write_json
 from ced.config import is_remote_worker
 from ced.config.models import RuntimeConfig
 from ced.modal_plan import prepare_run_directory
+from ced.model.clinical_background import ClinicalExclusion
 from ced.model.training import (
     DEFAULT_LEARNING_RATE,
     MODEL_DIMENSION,
@@ -125,6 +126,28 @@ def open_train_run(runtime: RuntimeConfig, dataset: str, *, learning_rate: float
     return run_root, document
 
 
+def _register_background_options(
+    run_root: Path, path: Path | None, exclusion: ClinicalExclusion | None, include_publications: bool
+) -> None:
+    """Persist opt-in graph-input changes so inference cannot silently reconstruct a different model."""
+    config_path = run_root / "run-config.json"
+    if not config_path.is_file():
+        raise FileNotFoundError(f"training run configuration is missing: {config_path}")
+    config = json.loads(config_path.read_text())
+    expected = {
+        "clinical_exclusion": str(path) if path is not None else None,
+        "statement_exclusion_sha256": exclusion.exclusion_sha256 if exclusion is not None else None,
+        "include_publications": include_publications,
+    }
+    existing = {key: config.get(key, True if key == "include_publications" else None) for key in expected}
+    if config.get("background_options_registered") and existing != expected:
+        raise ValueError("resumed run uses different background-graph options")
+    if exclusion is None and include_publications and not config.get("background_options_registered"):
+        return
+    config.update(expected, background_options_registered=True)
+    atomic_write_json(config_path, config)
+
+
 def train_local(
     runtime: RuntimeConfig,
     dataset: str,
@@ -139,6 +162,8 @@ def train_local(
     attribute_weight: float = 0.1,
     checkpoint_every: int | None = DEFAULT_CHECKPOINT_EVERY,
     run_root: Path | None = None,
+    clinical_exclusion: Path | None = None,
+    include_publications: bool = True,
 ) -> Path:
     """Train one seed on one local GPU and return the run directory.
 
@@ -159,10 +184,12 @@ def train_local(
         )
 
     root = runtime.artifact_path("datasets", dataset)
+    exclusion = ClinicalExclusion.read(clinical_exclusion, root) if clinical_exclusion is not None else None
     resumed = run_root is not None and (run_root / "checkpoint.pt").is_file()
     if run_root is None:
         run_root, _ = open_train_run(runtime, dataset, learning_rate=learning_rate)
     run_root.mkdir(parents=True, exist_ok=True)
+    _register_background_options(run_root, clinical_exclusion, exclusion, include_publications)
 
     resolved = resolve_device("auto")
     if threads is None:
@@ -189,6 +216,8 @@ def train_local(
         auxiliary_weight=auxiliary_weight,
         attribute_weight=attribute_weight,
         text_store=text_store,
+        excluded_statement_ids=exclusion.statement_ids if exclusion is not None else None,
+        include_publications=include_publications,
     )
 
     elapsed = time.perf_counter() - started
@@ -221,6 +250,16 @@ def train_local(
         "ms_per_batch": round(train_seconds / max(trained, 1) * 1000, 3),
         "finished_utc": datetime.now(tz=UTC).isoformat(timespec="seconds"),
     }
+    if exclusion is not None:
+        summary.update(
+            clinical_exclusion=str(clinical_exclusion),
+            clinical_groups_excluded=exclusion.clinical_groups,
+            clinical_statements_excluded=exclusion.statement_count,
+            statement_exclusion_sha256=exclusion.exclusion_sha256,
+            excluded_batches=int(metrics.get("excluded_batches", 0)),
+        )
+    if not include_publications:
+        summary["include_publications"] = False
     atomic_write_json(run_root / "metrics.json", summary)
     print(
         f"[local] complete: {trained} batches in {elapsed:.1f}s ({summary['ms_per_batch']} ms/batch) "
@@ -258,6 +297,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="batches between resumable checkpoints; 0 disables periodic saving",
     )
     parser.add_argument("--run-root", default=None, help="run directory; resumes if it holds a checkpoint")
+    parser.add_argument("--clinical-exclusion", default=None, help="whole-cohort clinical exclusion artifact")
+    parser.add_argument("--without-publications", action="store_true", help="disable publication features")
     arguments = parser.parse_args(argv)
 
     train_local(
@@ -273,6 +314,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         attribute_weight=arguments.attribute_weight,
         checkpoint_every=arguments.checkpoint_every or None,
         run_root=Path(arguments.run_root) if arguments.run_root else None,
+        clinical_exclusion=Path(arguments.clinical_exclusion) if arguments.clinical_exclusion else None,
+        include_publications=not arguments.without_publications,
     )
 
 

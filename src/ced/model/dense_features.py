@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -156,6 +157,7 @@ class SemanticFeatureProvider(nn.Module):
         self.store = DenseFeatureStore.model_validate(dense_value)
         self.root = root
         self.node_count = int(document["entities"])
+        self.statement_count = int(document.get("statements", document["tensors"]["split"]["shape"][0]))
         self.fallback = (
             fallback if fallback is not None else RandomProjectionProvider(32, 16, int(document["relations"]), seed)
         )
@@ -221,6 +223,15 @@ class SemanticFeatureProvider(nn.Module):
         self.degree_scope = "train"
         self._degree_cache_scope = "train"
         self.register_buffer("node_degrees", torch.empty(0, dtype=torch.float32), persistent=False)
+        self.register_buffer("excluded_statement_ids", torch.empty(0, dtype=torch.int64), persistent=False)
+
+    def set_statement_exclusions(self, statement_ids: Sequence[int]) -> None:
+        values = tuple(sorted({int(value) for value in statement_ids}))
+        if any(value < 0 or value >= self.statement_count for value in values):
+            raise ValueError("statement exclusion id is outside the dataset")
+        self.excluded_statement_ids = torch.as_tensor(values, dtype=torch.int64)
+        self.node_degrees = self.node_degrees.new_empty(0)
+        self._degree_cache_scope = ""
 
     def _degrees(self, device: torch.device) -> torch.Tensor:
         if self.node_degrees.numel() != self.node_count or self._degree_cache_scope != self.degree_scope:
@@ -228,6 +239,9 @@ class SemanticFeatureProvider(nn.Module):
             tail = torch.from_numpy(self._tail.load(self.root)).to(device)
             split = torch.from_numpy(self._split.load(self.root)).to(device)
             selected = split >= 0 if self.degree_scope == "all" else split == 0
+            if self.excluded_statement_ids.numel():
+                selected = selected.clone()
+                selected[self.excluded_statement_ids.to(device)] = False
             degrees = torch.bincount(head[selected], minlength=self.node_count)
             degrees += torch.bincount(tail[selected], minlength=self.node_count)
             self.node_degrees = degrees.to(torch.float32)

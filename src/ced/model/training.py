@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import random
 import time
 from collections.abc import Sequence
@@ -14,6 +15,7 @@ from torch import nn
 
 from ced.acquisition.base import atomic_write_json, sha256_file
 from ced.kg.records import canonical_json
+from ced.model.clinical_background import canonical_statement_ids, statement_exclusion_hash
 from ced.model.decoder import ComplexDecoder
 from ced.model.dense_features import RandomProjectionProvider, SemanticFeatureProvider
 from ced.model.encoder import RelationalAttentionEncoder
@@ -178,6 +180,8 @@ def build_model(
     *,
     text_dtype: torch.dtype | None = None,
     text_device: torch.device | str | None = None,
+    excluded_statement_ids: Sequence[int] | None = None,
+    include_publications: bool = True,
 ) -> RelationalAutoencoder:
     relation_count = document["relations"]
     counts, numeric = load_feature_metadata(root)
@@ -203,7 +207,7 @@ def build_model(
         features = SemanticFeatureProvider(
             document, root, seed, fallback=features, text_dtype=text_dtype, text_device=text_device
         )
-    if document.get("publications"):
+    if document.get("publications") and include_publications:
         publication_store = PublicationFeatureStore.model_validate(document["publications"])
         if publication_store.statements != document["statements"]:
             raise ValueError("publication features and dataset statements are not aligned")
@@ -216,6 +220,13 @@ def build_model(
             torch.from_numpy(publication_store.evidence.load(root)),
             base=features,
         )
+    if excluded_statement_ids:
+        provider: Any = features
+        while provider is not None:
+            setter = getattr(provider, "set_statement_exclusions", None)
+            if setter is not None:
+                setter(excluded_statement_ids)
+            provider = getattr(provider, "base", None)
     return RelationalAutoencoder(encoder=encoder, decoder=decoder, attributes=attributes, features=features)
 
 
@@ -226,6 +237,8 @@ def config_hash(
     seed: int,
     auxiliary_weight: float,
     attribute_weight: float = 0.1,
+    statement_exclusion_sha256: str | None = None,
+    include_publications: bool = True,
 ) -> str:
     payload = {
         "dataset_id": document.get("dataset_id"),
@@ -234,9 +247,15 @@ def config_hash(
         "seed": seed,
         "dimension": MODEL_DIMENSION,
         "auxiliary_weight": auxiliary_weight,
-        "publication_feature_key": (document.get("publications") or {}).get("feature_key"),
+        "publication_feature_key": (document.get("publications") or {}).get("feature_key")
+        if include_publications
+        else None,
         "model_version": 5,
     }
+    if statement_exclusion_sha256 is not None:
+        payload["statement_exclusion_sha256"] = statement_exclusion_sha256
+    if not include_publications:
+        payload["include_publications"] = False
     if document.get("statement_attributes"):
         payload.update(
             model_version=5,
@@ -380,6 +399,34 @@ def _auxiliary_tensors(
     )
 
 
+def _filter_statement_exclusions(
+    edge_index: torch.Tensor,
+    relation_id: torch.Tensor,
+    edge_type_id: torch.Tensor,
+    statement_id: torch.Tensor,
+    positive_statement_id: torch.Tensor,
+    excluded_statement_ids: torch.Tensor | None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    if excluded_statement_ids is None or excluded_statement_ids.numel() == 0:
+        positive_keep = torch.ones_like(positive_statement_id, dtype=torch.bool)
+        return edge_index, relation_id, edge_type_id, statement_id, positive_statement_id, positive_keep
+    excluded = excluded_statement_ids.to(statement_id.device)
+    keep = ~torch.isin(statement_id, excluded)
+    positive_keep = ~torch.isin(positive_statement_id, excluded)
+    return (
+        edge_index[:, keep],
+        relation_id[keep],
+        edge_type_id[keep],
+        statement_id[keep],
+        positive_statement_id[positive_keep],
+        positive_keep,
+    )
+
+
+class _AllStatementsExcluded(Exception):
+    """The sampled batch has no background supervision after whole-cohort exclusion."""
+
+
 def train_step(
     model: RelationalAutoencoder,
     optimizer: torch.optim.Optimizer,
@@ -394,6 +441,7 @@ def train_step(
     memory_reduction: int = 1,
     use_bf16: bool = False,
     context_stats: list[int] | None = None,
+    excluded_statement_ids: torch.Tensor | None = None,
 ) -> float:
     reset_feature_loss = getattr(model.features, "reset_autoencoder_loss", None)
     if callable(reset_feature_loss):
@@ -404,21 +452,40 @@ def train_step(
     statement_id = _load(graph.statement_id, root, device)
     positive = _load(graph.positive_statement_id, root, device)
     global_nodes = _load(graph.global_node_id, root, device)
+    positive_keep: torch.Tensor | None = None
+    if excluded_statement_ids is not None:
+        edge_index, relation_id, edge_type_id, statement_id, positive, positive_keep = _filter_statement_exclusions(
+            edge_index, relation_id, edge_type_id, statement_id, positive, excluded_statement_ids
+        )
+        if positive.numel() == 0:
+            raise _AllStatementsExcluded
     unique_statements = torch.unique(statement_id)
     selected = _supervision_mask(positive, unique_statements)
     positive = positive[selected]
+    positive_context_values = (
+        _load(graph.positive_context_id, root, device) if graph.positive_context_id is not None else None
+    )
+    if positive_context_values is not None and positive_keep is not None:
+        positive_context_values = positive_context_values[positive_keep]
     positive_context = (
-        _load(graph.positive_context_id, root, device)[selected]
-        if graph.positive_context_id is not None
+        positive_context_values[selected]
+        if positive_context_values is not None
         else torch.full((positive.numel(),), -1, dtype=torch.long, device=device)
     )
     positions = torch.searchsorted(unique_statements, positive)
     heads = edge_index[0, positions]
     tails = edge_index[1, positions]
     relations = relation_id[positions]
-    negative_subject = _load(graph.negative.subject, root, device)[selected]
-    negative_object = _load(graph.negative.object, root, device)[selected]
-    negative_valid = _load(graph.negative.valid, root, device)[selected]
+    negative_subject = _load(graph.negative.subject, root, device)
+    negative_object = _load(graph.negative.object, root, device)
+    negative_valid = _load(graph.negative.valid, root, device)
+    if positive_keep is not None:
+        negative_subject = negative_subject[positive_keep]
+        negative_object = negative_object[positive_keep]
+        negative_valid = negative_valid[positive_keep]
+    negative_subject = negative_subject[selected]
+    negative_object = negative_object[selected]
+    negative_valid = negative_valid[selected]
     edge_index, relation_id, edge_type_id, statement_id = _subsample(
         edge_index, relation_id, edge_type_id, statement_id, memory_reduction, supervision=positive
     )
@@ -527,6 +594,8 @@ def train_batches(
     edge_type_count: int | None = None,
     max_memory_reductions: int = 4,
     text_store: TextStore = "host_fp32",
+    excluded_statement_ids: Sequence[int] | None = None,
+    include_publications: bool = True,
 ) -> dict[str, Any]:
     document = json.loads((root / "manifest.json").read_text())
     examples = [TrainingExample.model_validate(item) for item in document["batches"]]
@@ -538,7 +607,19 @@ def train_batches(
         raise ValueError(f"planned edge type count {edge_type_count} differs from persisted count {persisted_count}")
     edge_type_count = persisted_count
     text_dtype, text_device = resolve_text_store(text_store, resolved_device)
-    model = build_model(document, root, edge_type_count, seed, text_dtype=text_dtype, text_device=text_device)
+    excluded = canonical_statement_ids(excluded_statement_ids or [])
+    exclusion_sha256 = statement_exclusion_hash(excluded) if excluded else None
+    excluded_tensor = torch.tensor(excluded, dtype=torch.int64, device=resolved_device)
+    model = build_model(
+        document,
+        root,
+        edge_type_count,
+        seed,
+        text_dtype=text_dtype,
+        text_device=text_device,
+        excluded_statement_ids=excluded,
+        include_publications=include_publications,
+    )
     # At zero auxiliary weight the attribute decoder is dead weight: train_step skips
     # _auxiliary_tensors, so its parameters receive no gradient and AdamW never updates them. It
     # holds 231M of the model's 234M parameters, so it must never be sent to the accelerator at all.
@@ -567,10 +648,18 @@ def train_batches(
         seed=seed,
         auxiliary_weight=auxiliary_weight,
         attribute_weight=attribute_weight,
+        statement_exclusion_sha256=exclusion_sha256,
+        include_publications=include_publications,
     )
     requested_start_epoch = start_epoch
     requested_start_cursor = start_cursor
-    metrics: dict[str, float] = {"loss": 0.0, "batches": 0.0}
+    metrics: dict[str, Any] = {"loss": 0.0, "batches": 0.0}
+    if exclusion_sha256 is not None:
+        metrics.update(
+            statement_exclusion_sha256=exclusion_sha256,
+            excluded_statement_ids=len(excluded),
+            excluded_batches=0,
+        )
     total = 0.0
     trained = 0
     reductions = 0
@@ -663,6 +752,16 @@ def train_batches(
                     "reductions": float(reductions),
                     "context_required": float(context_stats[0]),
                     "context_masked": float(context_stats[1]),
+                    **(
+                        {
+                            "statement_exclusion_sha256": exclusion_sha256,
+                            "excluded_statement_ids": len(excluded),
+                            "excluded_batches": int(metrics.get("excluded_batches", 0)),
+                        }
+                        if exclusion_sha256 is not None
+                        else {}
+                    ),
+                    **({"include_publications": False} if not include_publications else {}),
                 },
                 "config_hash": identity,
                 "rng": {
@@ -702,13 +801,29 @@ def train_batches(
                         memory_reduction=reduction,
                         use_bf16=use_bf16,
                         context_stats=context_stats,
+                        excluded_statement_ids=excluded_tensor if excluded else None,
                     )
+                    break
+                except _AllStatementsExcluded:
+                    loss = None
                     break
                 except torch.cuda.OutOfMemoryError:
                     if reduction >= 2**max_memory_reductions or resolved_device.type != "cuda":
                         raise
                     torch.cuda.empty_cache()
                     reduction *= 2
+            if loss is None:
+                metrics["excluded_batches"] += 1
+                train_seconds += time.perf_counter() - batch_started
+                if periodic is not None:
+                    since_save += 1
+                    if since_save >= periodic:
+                        save_now()
+                        since_save = 0
+                continue
+            assert loss is not None
+            if not math.isfinite(loss):
+                raise ValueError(f"non-finite training loss: {loss}")
             total += loss
             trained += 1
             train_seconds += time.perf_counter() - batch_started
@@ -744,6 +859,9 @@ def train_batches(
                 break
             current_cursor = 0
             current_epoch = epoch + 1
+    if excluded and not trained:
+        raise ValueError("clinical exclusion left no background training batches")
+    excluded_batches = int(metrics.get("excluded_batches", 0))
     metrics = {
         "loss": total / trained if trained else 0.0,
         "batches": float(trained),
@@ -755,6 +873,14 @@ def train_batches(
         "context_masked": float(context_stats[1]),
         "train_seconds": train_seconds,
     }
+    if exclusion_sha256 is not None:
+        metrics.update(
+            statement_exclusion_sha256=exclusion_sha256,
+            excluded_statement_ids=len(excluded),
+            excluded_batches=excluded_batches,
+        )
+    if not include_publications:
+        metrics["include_publications"] = False
     if checkpoint_path is not None:
         numpy_state = np.random.get_state()
         _save_checkpoint(

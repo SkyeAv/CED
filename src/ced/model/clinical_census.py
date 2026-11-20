@@ -409,6 +409,11 @@ def _numeric(attributes: Mapping[str, object], field: str, statement_id: str) ->
     return float(value)
 
 
+def numeric_attribute(attributes: Mapping[str, object], field: str, statement_id: str) -> float | None:
+    """Validate one optional nonnegative numeric attribute for clinical feature providers."""
+    return _numeric(attributes, field, statement_id)
+
+
 def _observed_zero(statement: _Statement) -> bool:
     if statement.predicate != PHENOTYPE:
         return False

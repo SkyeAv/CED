@@ -288,6 +288,8 @@ def test_publication_features_reach_training_and_modal_transfer(tmp_path: Path, 
     document = json.loads((root / "manifest.json").read_text())
     model = build_model(document, root, edge_type_count=2, seed=7)
     assert isinstance(model.features, PublicationFeatureProvider)
+    without_publications = build_model(document, root, edge_type_count=2, seed=7, include_publications=False)
+    assert not isinstance(without_publications.features, PublicationFeatureProvider)
     graph = TrainingExample.model_validate(document["batches"][0]).graph
     graph.global_node_id = save_tensor(root, "publication-test-global-nodes", np.array([0, 1], dtype=np.int64))
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
