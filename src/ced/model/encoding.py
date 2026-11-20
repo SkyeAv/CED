@@ -453,7 +453,9 @@ def _cache_index_query(cache: TextEmbeddingCache) -> str:
     return "SELECT CAST(NULL AS VARCHAR) AS text_sha256,CAST(NULL AS BIGINT) AS row WHERE false"
 
 
-def encode_dataset_text(runtime: RuntimeConfig, dataset: str, *, assume_yes: bool = False) -> DenseFeatureStore:
+def encode_dataset_text(
+    runtime: RuntimeConfig, dataset: str, *, assume_yes: bool = False, cache_only: bool = False
+) -> DenseFeatureStore:
     """Encode node names, qualifiers, and long attributes, then publish dense model inputs."""
     require_cpu_worker(runtime)
     settings = runtime.text_encoding
@@ -510,8 +512,16 @@ def encode_dataset_text(runtime: RuntimeConfig, dataset: str, *, assume_yes: boo
         from ced.model.semantic_encoding import encode_semantic_features
 
         encoder = None if settings.provider == "modal_ensemble" else create_text_encoder(settings)
-        semantic = encode_semantic_features(
-            runtime, root, snapshot, connection, cache, encoder, additional_records=partial, assume_yes=assume_yes
+        semantic, text_reuse = encode_semantic_features(
+            runtime,
+            root,
+            snapshot,
+            connection,
+            cache,
+            encoder,
+            additional_records=partial,
+            assume_yes=assume_yes,
+            cache_only=cache_only,
         )
         cache_index = _cache_index_query(cache)
         connection.execute(f"""COPY (SELECT p.owner_index,p.field_id,p.ordinal,p.role,p.language,p.text,c.row
@@ -573,6 +583,7 @@ def encode_dataset_text(runtime: RuntimeConfig, dataset: str, *, assume_yes: boo
             node=node,
             parts=parts,
             checksums=checksums,
+            text_reuse=text_reuse,
         )
         if artifact.exists():
             # Published cache-derived artifacts are immutable. Keep the old publication

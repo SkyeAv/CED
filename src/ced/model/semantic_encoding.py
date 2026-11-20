@@ -22,9 +22,18 @@ from ced.model.encoding import (
     settings_batch_size,
 )
 from ced.model.feature_store import convert_parquet_tensor, write_indptr
-from ced.model.schemas import QualifierStatementCsr, SemanticFeatureStore, TensorRef
+from ced.model.schemas import QualifierStatementCsr, SemanticFeatureStore, TensorRef, TextReuse
 from ced.model.tensors import read_tensor, write_tensor_stream
 from ced.preflight import require_disk
+
+
+class CacheOnlyTextError(ValueError):
+    """Missing hashes discovered before any encoder or paid backend is invoked."""
+
+    def __init__(self, reuse: TextReuse) -> None:
+        self.text_reuse = reuse
+        super().__init__(f"{reuse.texts_missing} unique text hashes are missing from cache in cache-only mode")
+
 
 _ARTIFACTS = (
     "predicate-text.parquet",
@@ -148,7 +157,8 @@ def encode_semantic_features(
     *,
     additional_records: Path | None = None,
     assume_yes: bool = False,
-) -> SemanticFeatureStore:
+    cache_only: bool = False,
+) -> tuple[SemanticFeatureStore, TextReuse]:
     """Encode every predicate and qualifier key-value pair into dataset-local tensors."""
     validate_checksums(source, json.loads((source / "checksums.json").read_text()))
     manifest = json.loads((root / "manifest.json").read_text())
@@ -239,9 +249,17 @@ def encode_semantic_features(
                       ORDER BY text_sha256)
             TO '{missing}' (FORMAT PARQUET, COMPRESSION ZSTD)"""
         )
+        total_row = connection.execute(
+            f"SELECT count(*) FROM (SELECT DISTINCT sha256(r.text) FROM ({all_records}) r)"
+        ).fetchone()
+        assert total_row is not None
+        missing_rows = _rows(missing)
+        reuse = TextReuse.planned(int(total_row[0]), missing_rows)
         dimension = encoding_dimension(settings)
-        if _rows(missing):
-            require_disk(runtime.artifact_path(), _rows(missing) * dimension * 8, runtime.disk_reserve_gb)
+        if missing_rows:
+            if cache_only:
+                raise CacheOnlyTextError(reuse)
+            require_disk(runtime.artifact_path(), missing_rows * dimension * 8, runtime.disk_reserve_gb)
             if settings.provider == "modal_ensemble":
                 from ced.modal_app import encode_text_remote
 
@@ -302,6 +320,6 @@ def encode_semantic_features(
         )
         for name in _ARTIFACTS:
             (work / name).replace(root / name)
-        return store
+        return store, reuse.completed()
     finally:
         shutil.rmtree(work, ignore_errors=True)

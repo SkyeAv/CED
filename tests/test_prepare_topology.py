@@ -22,10 +22,17 @@ from ced.acquisition.base import sha256_file
 from ced.config.models import BatchSettings, PreprocessingSettings, RuntimeConfig, SplitSettings
 from ced.kg.audit import validate_checksums
 from ced.kg.writer import ATTRIBUTE_SCHEMA, NODE_SCHEMA, PREDICATE_SCHEMA, STATEMENT_SCHEMA
-from ced.model.encoding import RandomTextEncoder, encode_batches, encode_dataset_text, encoding_dimension
+from ced.model.encoding import (
+    RandomTextEncoder,
+    TextEmbeddingCache,
+    encode_batches,
+    encode_dataset_text,
+    encoding_dimension,
+)
 from ced.model.feature_index import FeatureIndex
 from ced.model.prepare import dataset_identity, prepare_dataset, resolve_sampling_backend
-from ced.model.schemas import TensorRef
+from ced.model.schemas import TensorRef, TextReuse
+from ced.model.semantic_encoding import CacheOnlyTextError
 from ced.model.split import group_split, split_bounds, statement_group
 
 NODES = {
@@ -507,6 +514,7 @@ def test_encode_dataset_text_resolves_every_record(tmp_path: Path, monkeypatch: 
     assert len(store.parts) == 1
     assert all(reference.path.endswith(".safetensors") for reference in store.parts)
     assert store.parts[0].load(dataset).shape == (12, 8)
+    assert store.text_reuse == TextReuse(texts_total=12, texts_encoded_new=12)
     document = json.loads((dataset / "manifest.json").read_text())
     semantic = document["semantic"]
     assert semantic["model"] == _runtime.text_encoding.model
@@ -525,6 +533,7 @@ def test_encode_dataset_text_resolves_every_record(tmp_path: Path, monkeypatch: 
     # A second run encodes nothing new: no extra parts and a byte-identical index.
     again = encode_dataset_text(runtime, dataset.name)
     assert again.rows == store.rows
+    assert again.text_reuse == TextReuse(texts_total=12, texts_reused=12)
     assert [reference.path for reference in again.parts] == parts_before
     assert sha256_file(dataset / again.index_path) == digest_before
     assert sha256_file(dataset / "qualifier-embeddings.safetensors") == semantic_digest_before
@@ -559,9 +568,27 @@ def test_modal_encoding_skips_cloud_when_cache_is_complete(tmp_path: Path, monke
         encoder = RandomTextEncoder(encoding_dimension(config.text_encoding))
         cache.append_stream(encode_batches(missing, encoder, 8))
 
+    def forbidden_remote(*args: object, **kwargs: object) -> None:
+        raise AssertionError("cache-only encoding must fail before invoking Modal")
+
+    monkeypatch.setattr("ced.modal_app.encode_text_remote", forbidden_remote)
+    with pytest.raises(CacheOnlyTextError, match="missing from cache in cache-only mode") as failure:
+        encode_dataset_text(runtime, dataset.name, cache_only=True)
+    assert failure.value.text_reuse == TextReuse.planned(12, 12)
+    cache = TextEmbeddingCache(
+        runtime.artifact_path(str(runtime.text_encoding.cache_subdirectory)), runtime.text_encoding
+    )
+    dimension = encoding_dimension(runtime.text_encoding)
+    predicate_text = "Predicate ID: p0\nName: causes\nDefinition: causes"
+    cache.append_stream(iter([([predicate_text], np.ones((1, dimension), dtype=np.float32))]))
+    with pytest.raises(CacheOnlyTextError) as partial_failure:
+        encode_dataset_text(runtime, dataset.name, cache_only=True)
+    assert partial_failure.value.text_reuse == TextReuse(texts_total=12, texts_reused=1, texts_missing=11)
+
     monkeypatch.setattr("ced.modal_app.encode_text_remote", fake_remote)
     first = encode_dataset_text(runtime, dataset.name)
     assert calls == 1
+    assert first.text_reuse == TextReuse(texts_total=12, texts_reused=1, texts_encoded_new=11)
     digest = sha256_file(dataset / first.index_path)
 
     def unexpected_call(*args: object, **kwargs: object) -> None:

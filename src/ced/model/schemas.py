@@ -107,6 +107,34 @@ class NodeSemanticArtifacts(ConfigBase):
     category_vocabulary_size: int = Field(ge=1)
 
 
+class TextReuse(ConfigBase):
+    """Unique text-hash accounting; missing hashes remain explicit on failure."""
+
+    texts_total: int = Field(ge=0)
+    texts_reused: int = Field(default=0, ge=0)
+    texts_encoded_new: int = Field(default=0, ge=0)
+    texts_missing: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def partition(self) -> TextReuse:
+        if self.texts_total != self.texts_reused + self.texts_encoded_new + self.texts_missing:
+            raise ValueError("text reuse counts do not partition the unique text hashes")
+        return self
+
+    @classmethod
+    def planned(cls, total: int, missing: int) -> TextReuse:
+        if not 0 <= missing <= total:
+            raise ValueError("missing text hashes must be between zero and the unique total")
+        return cls(texts_total=total, texts_reused=total - missing, texts_missing=missing)
+
+    def completed(self) -> TextReuse:
+        return TextReuse(
+            texts_total=self.texts_total,
+            texts_reused=self.texts_reused,
+            texts_encoded_new=self.texts_encoded_new + self.texts_missing,
+        )
+
+
 class DenseFeatureStore(ConfigBase):
     schema_version: Literal[1] = 1
     provider: str
@@ -118,6 +146,7 @@ class DenseFeatureStore(ConfigBase):
     node: NodeSemanticArtifacts
     parts: list[DensePartRef] = Field(default_factory=list)
     checksums: dict[str, str] = Field(default_factory=dict)
+    text_reuse: TextReuse | None = None
 
     @property
     def index_path(self) -> str:

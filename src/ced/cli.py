@@ -171,6 +171,7 @@ def encode_text(
     gpu: str | None = None,
     yes: bool = False,
     upload: bool = True,
+    cache_only: bool = False,
 ) -> None:
     """Encode node names, qualifiers, and long attributes with the configured backend."""
     arguments = [
@@ -183,6 +184,7 @@ def encode_text(
         *(["--gpu", gpu] if gpu else []),
         *(["--yes"] if yes else []),
         *(["--no-upload"] if not upload else []),
+        *(["--cache-only"] if cache_only else []),
     ]
 
     def action() -> None:
@@ -210,7 +212,7 @@ def encode_text(
             )
         if updates or gpu:
             runtime.text_encoding = TextEncodingSettings.model_validate(document)
-        import_module("ced.model.encoding").encode_dataset_text(runtime, dataset, assume_yes=yes)
+        import_module("ced.model.encoding").encode_dataset_text(runtime, dataset, assume_yes=yes, cache_only=cache_only)
         if upload:
             from ced.publication import publish_dataset
 
