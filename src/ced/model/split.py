@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from fractions import Fraction
 
 from ced.config.models import SplitSettings
+from ced.model.topology import load_topology_config
 
 
 def statement_group(
@@ -15,12 +16,27 @@ def statement_group(
     symmetric: set[str] | None = None,
     inverses: Mapping[str, str] | None = None,
 ) -> str:
+    """Canonical split-group id under the pinned Biolink topology config.
+
+    Symmetric predicates sort endpoints; true inverse pairs canonicalize toward
+    the lexicographically smaller predicate and swap endpoints as needed. The
+    DuckDB prepare SQL pins the same rules via ``TopologyConfig.group_sql``.
+    Explicit ``symmetric``/``inverses`` arguments override the pinned config for
+    focused tests.
+    """
+    if symmetric is None or inverses is None:
+        pinned = load_topology_config()
+        if symmetric is None:
+            symmetric = set(pinned.symmetric_predicates)
+        if inverses is None:
+            inverses = pinned.canonical_predicates
+    if symmetric and predicate in symmetric:
+        subject, object_id = sorted((subject, object_id))
+        return hashlib.sha256(f"{subject}\0{predicate}\0{object_id}".encode()).hexdigest()
     if inverses and predicate in inverses:
         inverse = inverses[predicate]
         if inverse < predicate:
             subject, object_id, predicate = object_id, subject, inverse
-    if symmetric and predicate in symmetric:
-        subject, object_id = sorted((subject, object_id))
     return hashlib.sha256(f"{subject}\0{predicate}\0{object_id}".encode()).hexdigest()
 
 

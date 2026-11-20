@@ -248,6 +248,44 @@ have an odds ratio and denominator but are not interpreted as affected
 fractions. Missing quantities and lineage are explicit; `treats` remains
 separate from `applied_to_treat`.
 
+## US-013 topology-v10 and frozen clinical split (2026-11-20)
+
+Pinned Biolink Model 4.4.6 supplies 39 symmetric predicates and 104 unique
+inverse pairs (208 directed mappings). Python and DuckDB use the same
+canonicalization for split grouping only; relation IDs, raw predicates, and
+provenance are unchanged. `treats`, `applied_to_treat`, and
+`treats_or_applied_or_studied_to_treat` remain distinct.
+
+The topology-v10 dataset is
+`5166a4ca2b824988730ef59665d952a8173e382c4989de004dd2bbaf2c681d3c`, prepared
+from snapshot `661e8a5aa97805511c75e08d5d8ce12614778b3d0adbb296c218bab4dd238c5e`
+with cached inputs and `--no-upload`. Its manifest SHA-256 is
+`25528d1d3ca4372d4f09a8bebe391807f58a15ae74f71887f9ef68589b4db478`.
+The independent audit is `.ced/production/us013-topology-audit.json` on
+wenceslaus (SHA-256 `71812a104eb7c1fc7de4d7cc94dd68f33b6a84dc8466438093d6b061f9d7dcb7`).
+It verified 992,796 dataset checksums and 23 snapshot statement checksums,
+recomputed all 6,231,711 statement groups and splits, and found zero group,
+split, clinical-transition, or raw-identity mismatches. The topology change
+moved 2,808,150 background statements between groups and changed 953,974 split
+assignments without changing the 62
+clinical groups or 1,362 clinical statements. The v9 baseline had 62,058
+split-discordant mirrored inverse pairs and 57,121 split-discordant mirrored
+symmetric pairs; both counts are zero after canonicalization.
+
+The frozen registry is `.ced/production/clinical-split-v2-manifest.json`, split
+ID `4a26342c76b92c7d646ead5699947322ee649379e7a3ac374b2a144092be235b`,
+manifest SHA-256 `8c0ed1a7dabfa126db4485231e0f26fdb073513b14a9487c0797703c48284134`.
+Its start sentinel was written before the manifest and validated by a guarded
+test-read hook. The audit is `.ced/production/clinical-split-v2-audit.json`
+(SHA-256 `bdf6aea1d19c65e33d868fd099995fb9b659dfe8a09b7709ce92196bac121fb7`).
+The registry covers 62 groups with 13 burned groups, 12 final-test groups, and
+five CV folds (10/9/9/9/9 groups). The four old test groups are train-only
+references; the nine old validation groups remain CV-eligible. All four target
+kinds have positive support in test, train, every fold, and every complementary
+training pool. Final-test evaluation remains `masked_profile`; background graph
+evaluation remains `cold_group`. No held-out evaluation or test-statement rows
+were read during this story.
+
 ## Compute and scientific scope
 
 The hard Modal allowance is $30. Do not change it. Record actual billing around

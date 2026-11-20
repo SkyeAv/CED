@@ -1,0 +1,155 @@
+# Derived from the pinned Biolink Model schema (version 4.4.6) installed on wenceslaus:
+# .venv/lib/python3.13/site-packages/biolink_model/schema/biolink_model.yaml
+# Regenerate symmetric_predicates and inverse_pairs from that file when the pin moves.
+schema: biolink
+schema_version: "4.4.6"
+
+# Slots declared symmetric: statements group by sorted endpoint pair, one predicate.
+symmetric_predicates:
+  - biolink:associated_with
+  - biolink:binds
+  - biolink:chemically_similar_to
+  - biolink:close_match
+  - biolink:coexists_with
+  - biolink:coexpressed_with
+  - biolink:colocalizes_with
+  - biolink:correlated_with
+  - biolink:directly_physically_interacts_with
+  - biolink:exact_match
+  - biolink:gene_fusion_with
+  - biolink:genetic_association
+  - biolink:genetic_neighborhood_of
+  - biolink:genetically_associated_with
+  - biolink:genetically_interacts_with
+  - biolink:homologous_to
+  - biolink:in_cell_population_with
+  - biolink:in_complex_with
+  - biolink:in_linkage_disequilibrium_with
+  - biolink:in_pathway_with
+  - biolink:indirectly_physically_interacts_with
+  - biolink:interacts_with
+  - biolink:negatively_correlated_with
+  - biolink:occurs_together_in_literature_with
+  - biolink:opposite_of
+  - biolink:orthologous_to
+  - biolink:overlaps
+  - biolink:paralogous_to
+  - biolink:pharmacologically_interacts_with
+  - biolink:physically_interacts_with
+  - biolink:positively_correlated_with
+  - biolink:related_condition
+  - biolink:related_to
+  - biolink:related_to_at_concept_level
+  - biolink:related_to_at_instance_level
+  - biolink:same_as
+  - biolink:similar_to
+  - biolink:temporally_related_to
+  - biolink:xenologous_to
+
+# True inverse pairs, one row per pair; the loader maps both directions and
+# canonicalizes toward the lexicographically smaller predicate.
+inverse_pairs:
+  - [biolink:actively_involves, biolink:actively_involved_in]
+  - [biolink:adverse_event_of, biolink:has_adverse_event]
+  - [biolink:affected_by, biolink:affects]
+  - [biolink:amount_or_activity_decreased_by, biolink:decreases_amount_or_activity_of]
+  - [biolink:amount_or_activity_increased_by, biolink:increases_amount_or_activity_of]
+  - [biolink:can_be_carried_out_by, biolink:capable_of]
+  - [biolink:caused_by, biolink:causes]
+  - [biolink:completed_by, biolink:has_completed]
+  - [biolink:condition_ameliorated_by, biolink:ameliorates_condition]
+  - [biolink:condition_associated_with_gene, biolink:gene_associated_with_condition]
+  - [biolink:condition_exacerbated_by, biolink:exacerbates_condition]
+  - [biolink:condition_predisposed_by, biolink:predisposes_to_condition]
+  - [biolink:condition_promoted_by, biolink:promotes_condition]
+  - [biolink:consumed_by, biolink:consumes]
+  - [biolink:contains_process, biolink:occurs_in]
+  - [biolink:contribution_from, biolink:contributes_to]
+  - [biolink:decreased_amount_in, biolink:has_decreased_amount]
+  - [biolink:decreased_likelihood_associated_with, biolink:associated_with_decreased_likelihood_of]
+  - [biolink:derives_into, biolink:derives_from]
+  - [biolink:develops_into, biolink:develops_from]
+  - [biolink:disrupted_by, biolink:disrupts]
+  - [biolink:enabled_by, biolink:enables]
+  - [biolink:expresses, biolink:expressed_in]
+  - [biolink:food_component_of, biolink:has_food_component]
+  - [biolink:has_active_component, biolink:active_in]
+  - [biolink:has_author, biolink:author]
+  - [biolink:has_biomarker, biolink:biomarker_for]
+  - [biolink:has_catalyst, biolink:catalyzes]
+  - [biolink:has_chemical_role, biolink:is_chemical_role_of]
+  - [biolink:has_contraindication, biolink:contraindicated_in]
+  - [biolink:has_contributor, biolink:contributor]
+  - [biolink:has_editor, biolink:editor]
+  - [biolink:has_frameshift_variant, biolink:is_frameshift_variant_of]
+  - [biolink:has_gene_product, biolink:gene_product_of]
+  - [biolink:has_manifestation, biolink:manifestation_of]
+  - [biolink:has_missense_variant, biolink:is_missense_variant_of]
+  - [biolink:has_nearby_variant, biolink:is_nearby_variant_of]
+  - [biolink:has_negative_upstream_actor, biolink:acts_upstream_of_negative_effect]
+  - [biolink:has_negative_upstream_or_within_actor, biolink:acts_upstream_of_or_within_negative_effect]
+  - [biolink:has_non_coding_variant, biolink:is_non_coding_variant_of]
+  - [biolink:has_nonsense_variant, biolink:is_nonsense_variant_of]
+  - [biolink:has_positive_upstream_actor, biolink:acts_upstream_of_positive_effect]
+  - [biolink:has_positive_upstream_or_within_actor, biolink:acts_upstream_of_or_within_positive_effect]
+  - [biolink:has_preventative_intervention, biolink:preventative_for_condition]
+  - [biolink:has_provider, biolink:provider]
+  - [biolink:has_publisher, biolink:publisher]
+  - [biolink:has_sequence_variant, biolink:is_sequence_variant_of]
+  - [biolink:has_splice_site_variant, biolink:is_splice_site_variant_of]
+  - [biolink:has_synonymous_variant, biolink:is_synonymous_variant_of]
+  - [biolink:has_target, biolink:target_for]
+  - [biolink:has_upstream_actor, biolink:acts_upstream_of]
+  - [biolink:has_upstream_or_within_actor, biolink:acts_upstream_of_or_within]
+  - [biolink:increased_amount_of, biolink:has_increased_amount]
+  - [biolink:increased_likelihood_associated_with, biolink:associated_with_increased_likelihood_of]
+  - [biolink:is_active_ingredient_of, biolink:has_active_ingredient]
+  - [biolink:is_diagnosed_by, biolink:diagnoses]
+  - [biolink:is_excipient_of, biolink:has_excipient]
+  - [biolink:is_input_of, biolink:has_input]
+  - [biolink:is_metabolite_of, biolink:has_metabolite]
+  - [biolink:is_molecular_consequence_of, biolink:has_molecular_consequence]
+  - [biolink:is_output_of, biolink:has_output]
+  - [biolink:is_side_effect_of, biolink:has_side_effect]
+  - [biolink:is_substrate_of, biolink:has_substrate]
+  - [biolink:likelihood_affected_by, biolink:affects_likelihood_of]
+  - [biolink:likelihood_associated_with, biolink:associated_with_likelihood_of]
+  - [biolink:location_of, biolink:located_in]
+  - [biolink:location_of_disease, biolink:disease_has_location]
+  - [biolink:member_of, biolink:has_member]
+  - [biolink:mentioned_by, biolink:mentions]
+  - [biolink:missing_from, biolink:lacks_part]
+  - [biolink:mode_of_inheritance_of, biolink:has_mode_of_inheritance]
+  - [biolink:models, biolink:model_of]
+  - [biolink:models_demonstrating_benefits_for, biolink:beneficial_in_models_for]
+  - [biolink:narrow_match, biolink:broad_match]
+  - [biolink:not_completed_by, biolink:has_not_completed]
+  - [biolink:nutrient_of, biolink:has_nutrient]
+  - [biolink:occurs_in_disease, biolink:disease_has_basis_in]
+  - [biolink:part_of, biolink:has_part]
+  - [biolink:participates_in, biolink:has_participant]
+  - [biolink:phenotype_of, biolink:has_phenotype]
+  - [biolink:plasma_membrane_part_of, biolink:has_plasma_membrane_part]
+  - [biolink:preceded_by, biolink:precedes]
+  - [biolink:primarily_composed_of, biolink:composed_primarily_of]
+  - [biolink:produced_by, biolink:produces]
+  - [biolink:regulated_by, biolink:regulates]
+  - [biolink:resistance_associated_with, biolink:associated_with_resistance_to]
+  - [biolink:response_associated_with, biolink:associated_with_response_to]
+  - [biolink:sensitivity_affected_by, biolink:affects_sensitivity_to]
+  - [biolink:sensitivity_associated_with, biolink:associated_with_sensitivity_to]
+  - [biolink:sensitivity_decreased_by, biolink:decreases_sensitivity_to]
+  - [biolink:sensitivity_increased_by, biolink:increases_sensitivity_to]
+  - [biolink:sequence_location_of, biolink:has_sequence_location]
+  - [biolink:subject_of_treatment_application_or_study_for_treatment_by, biolink:treats_or_applied_or_studied_to_treat]
+  - [biolink:superclass_of, biolink:subclass_of]
+  - [biolink:taxon_of, biolink:in_taxon]
+  - [biolink:tested_by_clinical_trials_of, biolink:in_clinical_trials_for]
+  - [biolink:tested_by_preclinical_trials_of, biolink:in_preclinical_trials_for]
+  - [biolink:transcribed_to, biolink:transcribed_from]
+  - [biolink:translation_of, biolink:translates_to]
+  - [biolink:treated_by, biolink:treats]
+  - [biolink:treated_in_studies_by, biolink:studied_to_treat]
+  - [biolink:treatment_applications_from, biolink:applied_to_treat]
+  - [biolink:variant_part_of, biolink:has_variant_part]
+  - [biolink:was_tested_for_effect_of, biolink:was_tested_for_effect_on]

@@ -25,6 +25,7 @@ from ced.model.schemas import ClinicalGroupManifest, DatasetManifest, TensorRef,
 from ced.model.shards import _edge_type_ids, write_batch_shards
 from ced.model.split import split_bounds
 from ced.model.tensors import write_tensor, write_tensor_compressed
+from ced.model.topology import load_topology_config
 from ced.preflight import require_cpu_worker, require_disk
 
 
@@ -50,19 +51,21 @@ def dataset_identity(
     reservoir RNG), so memory-mode and disk-mode shards must never share one id or
     a partial/resume run could mix them.
 
-    The trailing ``topology-v9`` label versions the shard writer itself. It was bumped
-    from v8 because neighborhood seeds now include each positive's family context
-    entity, which changes which nodes land in every sampled graph. Under v8 that entity
-    was reached only when fanout happened to include it, so 797 of the 960
-    qualifier-bearing positives in the production dataset had no resolvable context and
-    family conditioning could never train. Reusing the v8 id for v9 content would let a
-    resumed or partially reused dataset silently mix the two shard generations under one
-    identity, which is exactly the failure mode this hash exists to prevent.
+    The trailing ``topology-v10`` label versions the shard writer itself. It was bumped
+    from v9 because statement groups now canonicalize symmetric and inverse biolink
+    predicates per the pinned 4.4.6 topology config, moving statements between groups;
+    reusing the v9 id for v10 content would mix canonicalization generations under one
+    identity. (v9 itself bumped from v8 for family-context neighborhood seeds.) The
+    topology config digest is hashed independently so mapping corrections cannot
+    reuse a dataset even if the schema version label is unchanged.
     """
     batch = batch or BatchSettings()
-    return hashlib.sha256(
-        f"{snapshot}\0{split.model_dump_json()}\0{preprocessing.model_dump_json()}\0{batch.model_dump_json()}\0{view}\0topology-v9".encode()
-    ).hexdigest()
+    topology = load_topology_config()
+    identity = (
+        f"{snapshot}\0{split.model_dump_json()}\0{preprocessing.model_dump_json()}\0"
+        f"{batch.model_dump_json()}\0{view}\0topology-v10\0{topology.config_sha256}"
+    )
+    return hashlib.sha256(identity.encode()).hexdigest()
 
 
 def resolve_sampling_backend(batch: BatchSettings, *, statements: int, entities: int) -> Literal["memory", "disk"]:
@@ -206,12 +209,15 @@ def prepare_dataset(runtime: RuntimeConfig, snapshot: str, *, treatment_free: bo
                     SELECT s.id, s.relation_role AS role, s.family_context,
                         h.idx AS head, r.idx AS relation, t.idx AS tail, coalesce(f.idx, -1) AS context_id,
                         CASE WHEN s.family_context IS NOT NULL THEN sha256('family' || chr(0) || s.family_context)
-                             ELSE sha256(s.subject || chr(0) || s.predicate || chr(0) || s.object) END AS group_id
+                             ELSE {group_sql} END AS group_id
                     FROM retained_statements s JOIN entities h ON s.subject = h.id JOIN entities t ON s.object = t.id
                     JOIN relations r ON s.predicate = r.id
                     LEFT JOIN entities f ON s.qualifier_context = f.id AND f.id <> s.subject AND f.id <> s.object) g
                 ORDER BY g.id)
-               TO '{topology}' (FORMAT PARQUET, COMPRESSION ZSTD)""".format(topology=root / "topology.parquet"),
+               TO '{topology}' (FORMAT PARQUET, COMPRESSION ZSTD)""".format(
+                topology=root / "topology.parquet",
+                group_sql=load_topology_config().group_sql("s.subject", "s.predicate", "s.object"),
+            ),
             [seed, train_bound, seed, valid_bound],
         )
         topology_rows = connection.execute(
