@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import ExitStack
@@ -21,17 +22,29 @@ import duckdb
 import numpy as np
 from safetensors import safe_open
 
+from ced.acquisition.base import sha256_file
+from ced.model.clinical_census import PHENOTYPE, TREATMENT, predicate_registry
 from ced.model.clinical_groups import family_group_hash, load_clinical_group_index
+from ced.model.clinical_split import ClinicalSplitManifest, load_frozen_manifest, read_test_groups_guarded
 
-PHENOTYPE_PREDICATE = "biolink:has_phenotype"
-TargetKind = Literal["phenotype", "mutation"]
-MUTATION_PREDICATES = frozenset({"ced:has_mutation", "biolink:has_sequence_variant", "biolink:has_missense_variant"})
+PHENOTYPE_PREDICATE = PHENOTYPE
+type TargetKind = Literal["phenotype", "mutation", "treatment", "location"]
+TARGET_KINDS: tuple[TargetKind, ...] = ("mutation", "phenotype", "treatment", "location")
+# Rankable group-target kinds come from the census predicate registry, never a local table.
+REGISTRY = predicate_registry()
 TARGET_KIND_BY_PREDICATE: dict[str, TargetKind] = {
-    PHENOTYPE_PREDICATE: "phenotype",
-    "ced:has_mutation": "mutation",
-    "biolink:has_sequence_variant": "mutation",
-    "biolink:has_missense_variant": "mutation",
+    predicate: entry.target_kind
+    for predicate, entry in REGISTRY.items()
+    if entry.rankable and entry.target_kind is not None
 }
+TARGET_PREDICATE_BY_KIND: dict[TargetKind, frozenset[str]] = {
+    kind: frozenset(predicate for predicate, value in TARGET_KIND_BY_PREDICATE.items() if value == kind)
+    for kind in TARGET_KINDS
+}
+MUTATION_PREDICATES = TARGET_PREDICATE_BY_KIND["mutation"]
+# Census semantics: applied_to_treat names its target in the subject position (treatment applied_to_treat CED).
+SUBJECT_TARGET_KINDS = frozenset({"treatment"})
+REFERENCE_SPLITS = frozenset({"train", "train_only", "cv"})
 
 
 @dataclass(frozen=True)
@@ -43,6 +56,8 @@ class ClinicalStatement:
     object: str
     statement_id: str
     attributes_json: str = "{}"
+    qualifiers_json: str = "{}"
+    fold: int | None = None
 
 
 @dataclass(frozen=True)
@@ -52,12 +67,14 @@ class ProfileTarget:
     kind: TargetKind
     object: str
     predicates: tuple[str, ...]
+    fold: int | None = None
 
 
 @dataclass(frozen=True)
 class ProfileExample:
     target: ProfileTarget
     features: frozenset[str]
+    object_features: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -75,8 +92,63 @@ class _RankedTarget:
     feature_count: int
 
 
+ABSENCE_PREDICATES = frozenset(
+    predicate for predicate, entry in REGISTRY.items() if entry.absence_semantics == "observed_zero_effect_size"
+)
+CLINICAL_GROUP_PATTERN = re.compile(r"CED:(?:Family_[1-9][0-9]*|Case_Report_PMC[0-9]+)")
+
+
+def _qualifier_values(statement: ClinicalStatement) -> frozenset[str]:
+    try:
+        payload = json.loads(statement.qualifiers_json or "{}")
+    except json.JSONDecodeError as error:
+        raise ValueError(f"invalid qualifiers_json for {statement.statement_id}") from error
+    if not isinstance(payload, dict):
+        raise ValueError(f"qualifiers_json must contain an object for {statement.statement_id}")
+    values: set[str] = set()
+
+    def collect(value: object) -> None:
+        if isinstance(value, str):
+            values.add(value)
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+        elif isinstance(value, dict):
+            for item in value.values():
+                collect(item)
+
+    collect(payload)
+    return frozenset(values)
+
+
+def _qualifier_groups(statement: ClinicalStatement) -> frozenset[str]:
+    """Return only explicit clinical population qualifiers, never arbitrary labels."""
+    try:
+        payload = json.loads(statement.qualifiers_json or "{}")
+    except json.JSONDecodeError as error:
+        raise ValueError(f"invalid qualifiers_json for {statement.statement_id}") from error
+    if not isinstance(payload, dict):
+        raise ValueError(f"qualifiers_json must contain an object for {statement.statement_id}")
+    groups: set[str] = set()
+    for key, value in payload.items():
+        if key != "population_context_qualifier" and not key.endswith(":population_context_qualifier"):
+            continue
+        values = value if isinstance(value, list) else [value]
+        for item in values:
+            if isinstance(item, str) and CLINICAL_GROUP_PATTERN.fullmatch(item):
+                groups.add(item)
+    return frozenset(groups)
+
+
+def _target_object(statement: ClinicalStatement) -> str:
+    """Resolve the target object per census semantics: subject for treatment, object otherwise."""
+    if TARGET_KIND_BY_PREDICATE.get(statement.predicate) in SUBJECT_TARGET_KINDS:
+        return statement.subject
+    return statement.object
+
+
 def _observed_zero(statement: ClinicalStatement) -> bool:
-    if statement.predicate != PHENOTYPE_PREDICATE:
+    if statement.predicate not in ABSENCE_PREDICATES:
         return False
     try:
         attributes = json.loads(statement.attributes_json or "{}")
@@ -91,25 +163,64 @@ def _observed_zero(statement: ClinicalStatement) -> bool:
 
 
 def build_targets(statements: Iterable[ClinicalStatement]) -> list[ProfileTarget]:
-    """Deduplicate targets and never turn observed-zero phenotypes into positive supervision."""
-    grouped: dict[tuple[str, str, TargetKind, str], set[str]] = defaultdict(set)
+    """Build canonical four-kind units; qualifier treatment rows are the only treatment targets."""
+    grouped: dict[tuple[str, str, TargetKind, str], tuple[set[str], int | None]] = {}
     for statement in statements:
         kind = TARGET_KIND_BY_PREDICATE.get(statement.predicate)
         if kind is None or _observed_zero(statement):
             continue
-        grouped[statement.group_id, statement.split, kind, statement.object].add(statement.predicate)
-    return [ProfileTarget(*key, tuple(sorted(predicates))) for key, predicates in sorted(grouped.items())]
+        if kind == "treatment":
+            groups = _qualifier_groups(statement)
+            if not groups:
+                # Legacy unqualified treatment statements are context, not target labels.
+                continue
+            if statement.group_id and statement.group_id not in groups:
+                raise ValueError(f"treatment group and population qualifier disagree: {statement.statement_id}")
+        else:
+            if not statement.group_id:
+                raise ValueError(f"clinical statement has no group: {statement.statement_id}")
+            groups = frozenset({statement.group_id})
+        for group_id in sorted(groups):
+            key = (group_id, statement.split, kind, _target_object(statement))
+            predicates, fold = grouped.setdefault(key, (set(), statement.fold))
+            if fold != statement.fold:
+                raise ValueError(f"target appears in conflicting CV folds: {group_id}/{kind}/{key[3]}")
+            predicates.add(statement.predicate)
+    return [ProfileTarget(*key, tuple(sorted(predicates)), fold) for key, (predicates, fold) in sorted(grouped.items())]
+
+
+def _masks_statement(statement: ClinicalStatement, masked: ProfileTarget) -> bool:
+    if masked.object in {statement.subject, statement.object}:
+        return True
+    if masked.kind == "treatment" and masked.group_id in _qualifier_groups(statement):
+        return masked.object in _qualifier_values(statement)
+    return False
+
+
+def object_side_features(statements: Iterable[ClinicalStatement], masked: ProfileTarget) -> frozenset[str]:
+    """Expose only allowed object-side exon context, never the masked target predicate."""
+    if masked.kind not in {"mutation", "location"}:
+        return frozenset()
+    features: set[str] = set()
+    for statement in statements:
+        if statement.predicate != "biolink:located_in":
+            continue
+        if statement.subject == masked.object and statement.object != masked.object:
+            features.add(f"object|{statement.predicate}|{statement.object}")
+        elif statement.object == masked.object and statement.subject != masked.object:
+            features.add(f"object|{statement.predicate}|{statement.subject}")
+    return frozenset(features)
 
 
 def profile_features(
     statements: Iterable[ClinicalStatement], group_id: str, masked: ProfileTarget | None = None
 ) -> frozenset[str]:
-    """Build group-level features after removing every representation of the masked target."""
+    """Build strictly masked group features; object-side exon context is handled separately."""
     features: set[str] = set()
     for statement in statements:
-        if statement.group_id != group_id:
+        if statement.group_id != group_id and group_id not in _qualifier_groups(statement):
             continue
-        if masked is not None and masked.object in {statement.subject, statement.object}:
+        if masked is not None and _masks_statement(statement, masked):
             continue
         if statement.subject == group_id:
             feature = f"out|{statement.predicate}|{statement.object}"
@@ -126,26 +237,70 @@ def profile_features(
 def _by_group(statements: Iterable[ClinicalStatement]) -> dict[str, list[ClinicalStatement]]:
     grouped: dict[str, list[ClinicalStatement]] = defaultdict(list)
     for statement in statements:
-        grouped[statement.group_id].append(statement)
+        groups = {statement.group_id} if statement.group_id else set()
+        groups.update(_qualifier_groups(statement))
+        for group_id in groups:
+            grouped[group_id].append(statement)
     return grouped
 
 
-def profile_examples(statements: Sequence[ClinicalStatement], split: str) -> list[ProfileExample]:
-    selected = [statement for statement in statements if statement.split == split]
-    grouped = _by_group(selected)
-    return [
-        ProfileExample(target, profile_features(grouped[target.group_id], target.group_id, target))
-        for target in build_targets(selected)
+def profile_examples(
+    statements: Sequence[ClinicalStatement], split: str, *, fold: int | None = None
+) -> list[ProfileExample]:
+    rows = [
+        statement for statement in statements if statement.split == split and (fold is None or statement.fold == fold)
     ]
+    return _masked_examples(rows, fold=fold)
 
 
-def candidate_objects(statements: Iterable[ClinicalStatement]) -> dict[TargetKind, tuple[str, ...]]:
-    """Fixed graph-object vocabularies, without using associations as training references."""
-    candidates: dict[TargetKind, set[str]] = {"phenotype": set(), "mutation": set()}
+def _masked_examples(rows: Sequence[ClinicalStatement], *, fold: int | None = None) -> list[ProfileExample]:
+    """Masked-profile examples from exactly the given rows, without split filtering."""
+    grouped = _by_group(rows)
+    examples: list[ProfileExample] = []
+    for target in build_targets(rows):
+        if fold is not None and target.fold != fold:
+            continue
+        features = profile_features(grouped[target.group_id], target.group_id, target)
+        object_features = object_side_features(grouped[target.group_id], target)
+        examples.append(ProfileExample(target, features | object_features, object_features))
+    return examples
+
+
+def typed_candidate_objects(object_types: Mapping[str, Collection[str]]) -> dict[TargetKind, tuple[str, ...]]:
+    """Build complete graph-object vocabularies from node categories, not target associations."""
+    candidates: dict[TargetKind, tuple[str, ...]] = {}
+    for kind in TARGET_KINDS:
+        candidate_types = {
+            entry.candidate_type
+            for entry in REGISTRY.values()
+            if entry.target_kind == kind and entry.rankable and entry.candidate_type is not None
+        }
+        if len(candidate_types) != 1:
+            raise ValueError(f"candidate type registry is incomplete for {kind}")
+        candidate_type = next(iter(candidate_types))
+        candidates[kind] = tuple(
+            sorted(node for node, categories in object_types.items() if candidate_type in categories)
+        )
+    return candidates
+
+
+def candidate_objects(
+    statements: Iterable[ClinicalStatement], *, object_types: Mapping[str, Collection[str]] | None = None
+) -> dict[TargetKind, tuple[str, ...]]:
+    """Legacy association-derived candidates, or strict typed candidates when node types are supplied.
+
+    The legacy path intentionally retains observed-zero objects for sealed-candidate compatibility;
+    they are absence features, never positive target units.
+    """
+    if object_types is not None:
+        return typed_candidate_objects(object_types)
+    candidates: dict[TargetKind, set[str]] = {kind: set() for kind in TARGET_KINDS}
     for statement in statements:
         kind = TARGET_KIND_BY_PREDICATE.get(statement.predicate)
         if kind is not None:
-            candidates[kind].add(statement.object)
+            if kind == "treatment" and not _qualifier_groups(statement):
+                continue
+            candidates[kind].add(_target_object(statement))
     return {kind: tuple(sorted(values)) for kind, values in candidates.items()}
 
 
@@ -208,6 +363,29 @@ def _with_frequency_prior(
     }
 
 
+def reference_rows(
+    statements: Sequence[ClinicalStatement],
+    *,
+    train_split: str | None = "train",
+    train_splits: Collection[str] | None = None,
+    fold: int | None = None,
+) -> list[ClinicalStatement]:
+    allowed = (
+        set(train_splits)
+        if train_splits is not None
+        else ({train_split} if train_split is not None else set(REFERENCE_SPLITS))
+    )
+    if not allowed or not allowed <= REFERENCE_SPLITS:
+        raise ValueError("reference rows must come from train, train_only, or cv splits")
+    return [
+        statement for statement in statements if statement.split in allowed and (fold is None or statement.fold != fold)
+    ]
+
+
+# Backward-compatible internal alias; new callers use the public reference_rows API.
+_reference_rows = reference_rows
+
+
 class NearestProfileRanker:
     """Weighted cosine to masked train profiles, with a train-frequency tie/prior option."""
 
@@ -218,17 +396,25 @@ class NearestProfileRanker:
             raise ValueError("frequency_weight must be non-negative")
         self.neighbors = neighbors
         self.frequency_weight = frequency_weight
-        self._references: dict[TargetKind, list[_Reference]] = {"phenotype": [], "mutation": []}
-        self._frequencies: dict[TargetKind, Counter[str]] = {"phenotype": Counter(), "mutation": Counter()}
+        self._references: dict[TargetKind, list[_Reference]] = {kind: [] for kind in TARGET_KINDS}
+        self._frequencies: dict[TargetKind, Counter[str]] = {kind: Counter() for kind in TARGET_KINDS}
         self._idf: dict[str, float] = {}
         self._default_idf = 1.0
         self._fitted = False
 
-    def fit(self, statements: Sequence[ClinicalStatement]) -> Self:
+    def fit(
+        self,
+        statements: Sequence[ClinicalStatement],
+        *,
+        train_split: str | None = "train",
+        train_splits: Collection[str] | None = None,
+        fold: int | None = None,
+    ) -> Self:
         self._fitted = False
-        self._references = {"phenotype": [], "mutation": []}
-        self._frequencies = {"phenotype": Counter(), "mutation": Counter()}
-        examples = profile_examples(statements, "train")
+        self._references = {kind: [] for kind in TARGET_KINDS}
+        self._frequencies = {kind: Counter() for kind in TARGET_KINDS}
+        rows = _reference_rows(statements, train_split=train_split, train_splits=train_splits, fold=fold)
+        examples = _masked_examples(rows)
         if not examples:
             raise ValueError("masked-profile ranking requires at least one train target")
         frequencies = Counter(feature for example in examples for feature in example.features)
@@ -327,8 +513,16 @@ class KernelProfileRanker:
         self._weights = np.empty((0, 0), dtype=np.float64)
         self._columns: list[tuple[TargetKind, str]] = []
 
-    def fit(self, statements: Sequence[ClinicalStatement]) -> Self:
-        examples = profile_examples(statements, "train")
+    def fit(
+        self,
+        statements: Sequence[ClinicalStatement],
+        *,
+        train_split: str | None = "train",
+        train_splits: Collection[str] | None = None,
+        fold: int | None = None,
+    ) -> Self:
+        rows = _reference_rows(statements, train_split=train_split, train_splits=train_splits, fold=fold)
+        examples = _masked_examples(rows)
         if not examples:
             raise ValueError("kernel profile ranking requires at least one train target")
         document_frequency = Counter(feature for example in examples for feature in example.features)
@@ -383,14 +577,22 @@ class CooccurrenceRanker:
         self._pairs: dict[TargetKind, Counter[tuple[str, str]]] = {}
         self._groups: dict[TargetKind, int] = {}
 
-    def fit(self, statements: Sequence[ClinicalStatement]) -> Self:
-        targets = build_targets([statement for statement in statements if statement.split == "train"])
+    def fit(
+        self,
+        statements: Sequence[ClinicalStatement],
+        *,
+        train_split: str | None = "train",
+        train_splits: Collection[str] | None = None,
+        fold: int | None = None,
+    ) -> Self:
+        rows = _reference_rows(statements, train_split=train_split, train_splits=train_splits, fold=fold)
+        targets = build_targets(rows)
         grouped: dict[tuple[TargetKind, str], set[str]] = defaultdict(set)
         for target in targets:
             grouped[target.kind, target.group_id].add(target.object)
-        self._counts = {"phenotype": Counter(), "mutation": Counter()}
-        self._pairs = {"phenotype": Counter(), "mutation": Counter()}
-        self._groups = {"phenotype": 0, "mutation": 0}
+        self._counts = {kind: Counter() for kind in TARGET_KINDS}
+        self._pairs = {kind: Counter() for kind in TARGET_KINDS}
+        self._groups = dict.fromkeys(TARGET_KINDS, 0)
         for (kind, _), objects in grouped.items():
             self._groups[kind] += 1
             self._counts[kind].update(objects)
@@ -436,9 +638,12 @@ def semantic_profile_scores(
     vectors: Mapping[str, np.ndarray],
     *,
     split: str,
+    fold: int | None = None,
 ) -> dict[tuple[str, TargetKind, str], dict[str, float]]:
     """Score semantic similarity to other known objects, never to the masked target itself."""
-    targets = build_targets([statement for statement in statements if statement.split == split])
+    targets = build_targets(
+        [statement for statement in statements if statement.split == split and (fold is None or statement.fold == fold)]
+    )
     normalized: dict[str, np.ndarray] = {}
     for entity_id, vector in vectors.items():
         array = np.asarray(vector, dtype=np.float32)
@@ -488,6 +693,10 @@ def _summary(ranks: Sequence[int]) -> dict[str, int | float]:
     }
 
 
+def _optional_summary(ranks: Sequence[int]) -> dict[str, int | float] | None:
+    return _summary(ranks) if ranks else None
+
+
 def evaluate_masked_profiles(
     statements: Sequence[ClinicalStatement],
     candidates: Mapping[TargetKind, Sequence[str]],
@@ -502,27 +711,40 @@ def evaluate_masked_profiles(
     propagation_weight: float = 0.0,
     model_by_kind: Mapping[TargetKind, str] | None = None,
     group_sizes: Mapping[str, int] | None = None,
+    fold: int | None = None,
+    train_splits: Collection[str] | None = None,
 ) -> dict[str, Any]:
-    """Evaluate frozen settings on one split; no fitting or selection touches that split's labels."""
-    if split not in {"validation", "test"}:
-        raise ValueError("masked-profile split must be validation or test")
+    """Evaluate one validation, final-test, or CV fold without reference leakage."""
+    if split not in {"validation", "test", "cv"}:
+        raise ValueError("masked-profile split must be validation or test, or cv with a fold")
+    if split == "cv" and fold is None:
+        raise ValueError("CV evaluation requires a fold")
+    if split != "cv" and fold is not None:
+        raise ValueError("fold is only valid for CV evaluation")
     if semantic_weight < 0:
         raise ValueError("semantic_weight must be non-negative")
     if not 0 <= propagation_weight <= 1:
         raise ValueError("propagation_weight must be between zero and one")
-    methods = {"phenotype": "nearest", "mutation": "nearest"} | dict(model_by_kind or {})
-    if set(methods) - {"phenotype", "mutation"}:
-        raise ValueError("masked-profile method keys must be phenotype or mutation")
+    methods = dict.fromkeys(TARGET_KINDS, "nearest") | dict(model_by_kind or {})
+    if set(methods) - set(TARGET_KINDS):
+        raise ValueError("masked-profile method keys must be registered target kinds")
     if set(methods.values()) - {"nearest", "cooccurrence", "kernel", "frequency"}:
         raise ValueError("masked-profile methods must be nearest, cooccurrence, kernel, or frequency")
-    targets = build_targets([statement for statement in statements if statement.split == split])
+    target_rows = [
+        statement for statement in statements if statement.split == split and (fold is None or statement.fold == fold)
+    ]
+    targets = build_targets(target_rows)
     if not targets:
         raise ValueError(f"no masked-profile targets in {split}")
     propagation_kinds: set[TargetKind] = {target.kind for target in targets if methods[target.kind] != "frequency"}
     evaluated_kinds: set[TargetKind] = {target.kind for target in targets}
     for kind in evaluated_kinds:
-        if len(set(candidates[kind])) != len(candidates[kind]):
+        values = tuple(candidates.get(kind, ()))
+        if len(set(values)) != len(values):
             raise ValueError(f"duplicate candidates for {kind}")
+        missing = {target.object for target in targets if target.kind == kind} - set(values)
+        if missing:
+            raise ValueError(f"incomplete candidate universe for {kind}: {sorted(missing)[:3]}")
     if propagation_weight:
         for kind in propagation_kinds:
             graph = (semantic_graph or {}).get(kind)
@@ -530,20 +752,42 @@ def evaluate_masked_profiles(
                 raise ValueError(f"semantic graph is required for {kind} label propagation")
             if len(graph.ids) != len(candidates[kind]) or set(graph.ids) != set(candidates[kind]):
                 raise ValueError(f"semantic graph must cover the exact {kind} candidate universe")
-    train = [statement for statement in statements if statement.split == "train"]
-    grouped_statements = _by_group(statements)
+    reference_splits = (
+        tuple(train_splits)
+        if train_splits is not None
+        else (("train",) if split == "validation" else ("train", "train_only", "cv"))
+    )
+    train = _reference_rows(statements, train_splits=reference_splits, fold=fold)
+    feature_rows = [*train, *target_rows]
+    grouped_statements = _by_group(feature_rows)
     train_targets = build_targets(train)
-    frequencies = {
-        kind: Counter(target.object for target in train_targets if target.kind == kind)
-        for kind in ("phenotype", "mutation")
+    reference_objects = {
+        kind: {target.object for target in train_targets if target.kind == kind} for kind in TARGET_KINDS
     }
-    ranker = NearestProfileRanker(neighbors, frequency_weight).fit(train) if "nearest" in methods.values() else None
-    cooccurrence = CooccurrenceRanker().fit(train) if "cooccurrence" in methods.values() else None
-    kernel = KernelProfileRanker(regularization).fit(train) if "kernel" in methods.values() else None
-    rows: dict[TargetKind, list[_RankedTarget]] = {"phenotype": [], "mutation": []}
+    frequencies = {
+        kind: Counter(target.object for target in train_targets if target.kind == kind) for kind in TARGET_KINDS
+    }
+    fit_methods = {methods[kind] for kind in evaluated_kinds if frequencies[kind]}
+    ranker = (
+        NearestProfileRanker(neighbors, frequency_weight).fit(statements, train_splits=reference_splits, fold=fold)
+        if "nearest" in fit_methods
+        else None
+    )
+    cooccurrence = (
+        CooccurrenceRanker().fit(statements, train_splits=reference_splits, fold=fold)
+        if "cooccurrence" in fit_methods
+        else None
+    )
+    kernel = (
+        KernelProfileRanker(regularization).fit(statements, train_splits=reference_splits, fold=fold)
+        if "kernel" in fit_methods
+        else None
+    )
+    rows: dict[TargetKind, list[_RankedTarget]] = {kind: [] for kind in TARGET_KINDS}
     for target in targets:
         known = _known_objects(targets, target)
         features = profile_features(grouped_statements[target.group_id], target.group_id, target)
+        features = features | object_side_features(grouped_statements[target.group_id], target)
         method = methods[target.kind]
         semantic = None
         if semantic_weight and method != "frequency":
@@ -551,7 +795,9 @@ def evaluate_masked_profiles(
             if semantic is None:
                 raise ValueError(f"missing semantic scores for {target.group_id} {target.kind} {target.object}")
         baseline = _frequency_rank(target, frequencies[target.kind], candidates[target.kind], known)
-        if method == "nearest":
+        if not frequencies[target.kind]:
+            rank = baseline
+        elif method == "nearest":
             assert ranker is not None
             rank, _ = ranker.rank(
                 target,
@@ -616,6 +862,10 @@ def evaluate_masked_profiles(
                     "frequency_rank": row.frequency_rank,
                     "method": methods[kind],
                     "profile_features": row.feature_count,
+                    "empty_profile": row.feature_count == 0,
+                    "fold": target.fold,
+                    "seen_in_reference": target.object in reference_objects[kind],
+                    "candidate_in_universe": target.object in candidates[kind],
                 }
             )
         group_metrics = {group: _summary(ranks) for group, ranks in sorted(grouped.items())}
@@ -635,17 +885,46 @@ def evaluate_masked_profiles(
             "frequency_baseline": _summary([row.frequency_rank for row in kind_rows]),
             "candidates": len(candidates[kind]),
             "effective_hits_k": min(10, len(candidates[kind])),
+            "candidate_coverage": float(np.mean([row.target.object in candidates[kind] for row in kind_rows])),
+            "reference_support": sum(frequencies[kind].values()),
+            "seen": _optional_summary([row.rank for row in kind_rows if row.target.object in reference_objects[kind]]),
+            "unseen": _optional_summary(
+                [row.rank for row in kind_rows if row.target.object not in reference_objects[kind]]
+            ),
+            "empty_profile_support": sum(row.feature_count == 0 for row in kind_rows),
+            "metric_status": (
+                "unsupported_small_candidate_universe"
+                if len(candidates[kind]) < 10
+                else "unsupported_no_fold_positives"
+                if not frequencies[kind]
+                else "supported"
+            ),
             "groups": group_metrics,
             "group_mean": {
                 key: float(np.mean([float(values[key]) for values in group_metrics.values()]))
                 for key in ("mrr", "hits@1", "hits@3", "hits@10")
             },
             "family_weighted_mean": weighted,
+            "family_weighting": "family_size" if group_sizes is not None else "target_count_fallback",
             "evaluated_groups": len(grouped),
         }
+    unsupported = {
+        kind: (
+            "no_fold_positives"
+            if kind not in evaluated_kinds
+            else "small_candidate_universe"
+            if len(candidates.get(kind, ())) < 10
+            else "no_fold_training_positives"
+            if not frequencies[kind]
+            else None
+        )
+        for kind in TARGET_KINDS
+    }
     return {
         "protocol": "masked_profile",
         "split": split,
+        "fold": fold,
+        "reference_splits": list(reference_splits),
         "neighbors": neighbors,
         "regularization": regularization,
         "frequency_weight": frequency_weight,
@@ -658,8 +937,10 @@ def evaluate_masked_profiles(
                 "propagation_weight": propagation_weight if method != "frequency" else 0.0,
             }
             for kind, method in methods.items()
+            if kind in evaluated_kinds
         },
         "model_by_kind": methods,
+        "unsupported": {kind: reason for kind, reason in unsupported.items() if reason is not None},
         "metrics": metrics,
         "predictions": detailed,
     }
@@ -670,28 +951,81 @@ def _sql_path(path: Path) -> str:
 
 
 def load_clinical_statements(
-    dataset_root: Path, snapshot_root: Path, derived_root: Path, splits: Collection[str] | None = None
+    dataset_root: Path,
+    snapshot_root: Path,
+    derived_root: Path,
+    splits: Collection[str] | None = None,
+    *,
+    split_assignments: Mapping[str, tuple[str, int | None]] | None = None,
+    protocol: str = "cold_group",
 ) -> list[ClinicalStatement]:
-    """Load canonical statements using the verified manifest/group-hash mapping."""
+    """Load non-final-test rows; frozen masked-test rows require the sentinel-guarded wrapper."""
+    return _load_clinical_statements(
+        dataset_root,
+        snapshot_root,
+        derived_root,
+        splits,
+        split_assignments=split_assignments,
+        protocol=protocol,
+        allow_test=False,
+    )
+
+
+def _load_clinical_statements(
+    dataset_root: Path,
+    snapshot_root: Path,
+    derived_root: Path,
+    splits: Collection[str] | None = None,
+    *,
+    split_assignments: Mapping[str, tuple[str, int | None]] | None = None,
+    protocol: str = "cold_group",
+    allow_test: bool,
+) -> list[ClinicalStatement]:
+    """Internal query path; allow_test is enabled only after the frozen sentinel guard."""
+    if protocol not in {"cold_group", "masked_profile"}:
+        raise ValueError("clinical statement protocol must be cold_group or masked_profile")
+    if (split_assignments is None) != (protocol == "cold_group"):
+        raise ValueError("masked_profile requires split assignments; cold_group forbids them")
     try:
         _, document = load_clinical_group_index(derived_root)
     except FileNotFoundError as error:
         raise ValueError("clinical group index is missing; run build_clinical_group_index first") from error
-    groups = [group for group in document.groups if splits is None or group.split in splits]
+    known_groups = {group.id for group in document.groups}
+    assignments: dict[str, tuple[str, int | None]]
+    if split_assignments is None:
+        assignments = {group.id: (group.split, None) for group in document.groups}
+    else:
+        if set(split_assignments) != known_groups:
+            raise ValueError("frozen split assignments do not exactly cover the clinical group index")
+        assignments = dict(split_assignments)
+    groups = [
+        (group_id, split, fold)
+        for group_id, (split, fold) in sorted(assignments.items())
+        if splits is None or split in splits
+    ]
     if not groups:
         raise ValueError("no clinical groups match the requested splits")
-    values = ", ".join("(?, ?, ?)" for _ in groups)
+    if protocol == "masked_profile":
+        for group_id, split, fold in groups:
+            if split not in {"test", "cv", "train_only"}:
+                raise ValueError(f"invalid frozen split for {group_id}: {split}")
+            if split == "test" and not allow_test:
+                raise ValueError("masked final-test reads require load_frozen_clinical_statements")
+            if (split == "cv") != (fold is not None):
+                raise ValueError(f"CV fold assignment is inconsistent for {group_id}")
+    values = ", ".join("(?, ?, CAST(? AS INTEGER), ?)" for _ in groups)
     parameters: list[object] = []
-    for group in groups:
-        parameters.extend((group.id, group.split, family_group_hash(group.id)))
-    connection = duckdb.connect()
+    for group_id, split, fold in groups:
+        parameters.extend((group_id, split, fold, family_group_hash(group_id)))
+    connection = duckdb.connect(config={"threads": "4", "memory_limit": "4GB"})
     try:
-        connection.execute("SET threads=4")
         rows = connection.execute(
-            f"""SELECT mapping.group_id, mapping.split, s.subject, s.predicate, s.object, s.id, s.attributes_json
+            f"""SELECT mapping.group_id, mapping.split, s.subject, s.predicate, s.object, s.id,
+                s.attributes_json, s.qualifiers_json, mapping.fold
             FROM read_parquet('{_sql_path(snapshot_root)}/statements/*.parquet') s
             JOIN read_parquet('{_sql_path(dataset_root)}/topology.parquet') t ON s.id = t.statement_id
-            JOIN (VALUES {values}) AS mapping(group_id, split, group_hash) ON t.group_id = mapping.group_hash""",
+            JOIN (VALUES {values}) AS mapping(group_id, split, fold, group_hash) ON t.group_id = mapping.group_hash
+            ORDER BY mapping.group_id, s.id""",
             parameters,
         ).fetchall()
     finally:
@@ -699,23 +1033,93 @@ def load_clinical_statements(
     return [ClinicalStatement(*row) for row in rows]
 
 
-def load_candidate_objects(snapshot_root: Path) -> dict[TargetKind, tuple[str, ...]]:
+def _validate_frozen_roots(
+    dataset_root: Path,
+    snapshot_root: Path,
+    manifest: ClinicalSplitManifest,
+) -> dict[str, tuple[str, int | None]]:
+    dataset_document = json.loads((dataset_root / "manifest.json").read_text(encoding="utf-8"))
+    snapshot_document = json.loads((snapshot_root / "manifest.json").read_text(encoding="utf-8"))
+    if dataset_document.get("dataset_id") != manifest.dataset_id:
+        raise ValueError("frozen split dataset id does not match the dataset root")
+    if dataset_document.get("snapshot_id") != manifest.snapshot_id:
+        raise ValueError("frozen split snapshot id does not match the dataset manifest")
+    if snapshot_document.get("snapshot_hash") != manifest.snapshot_id:
+        raise ValueError("frozen split snapshot id does not match the snapshot root")
+    if sha256_file(dataset_root / "manifest.json") != manifest.dataset_manifest_sha256:
+        raise ValueError("frozen split dataset manifest checksum does not match")
+    if sha256_file(snapshot_root / "manifest.json") != manifest.snapshot_manifest_sha256:
+        raise ValueError("frozen split snapshot manifest checksum does not match")
+    return {entry.group: (entry.split, entry.fold) for entry in manifest.groups}
+
+
+def load_frozen_clinical_statements(
+    dataset_root: Path,
+    snapshot_root: Path,
+    derived_root: Path,
+    manifest_path: Path,
+    sentinel_path: Path,
+    *,
+    splits: Collection[str] = ("cv", "train_only"),
+) -> list[ClinicalStatement]:
+    """Load frozen CV/reference rows by default; guard every explicit final-test read."""
+    manifest = load_frozen_manifest(manifest_path)
+    assignments = _validate_frozen_roots(dataset_root, snapshot_root, manifest)
+    _, group_index = load_clinical_group_index(derived_root)
+    if group_index.dataset_id != manifest.dataset_id:
+        raise ValueError("clinical group index belongs to a different dataset")
+    requested = set(splits)
+    if not requested or not requested <= {"test", "cv", "train_only"}:
+        raise ValueError("frozen statement splits must be test, cv, or train_only")
+    if "test" in requested:
+        read_test_groups_guarded(sentinel_path, manifest, lambda _groups: None)
+    return _load_clinical_statements(
+        dataset_root,
+        snapshot_root,
+        derived_root,
+        requested,
+        split_assignments=assignments,
+        protocol="masked_profile",
+        allow_test=True,
+    )
+
+
+def load_candidate_objects(
+    snapshot_root: Path,
+    *,
+    expected_snapshot_id: str | None = None,
+    expected_manifest_sha256: str | None = None,
+) -> dict[TargetKind, tuple[str, ...]]:
+    """Return only distinct registry-typed candidate endpoints, bound to an optional snapshot identity."""
+    if (expected_snapshot_id is None) != (expected_manifest_sha256 is None):
+        raise ValueError("snapshot id and manifest checksum must be supplied together")
+    if expected_snapshot_id is not None:
+        document = json.loads((snapshot_root / "manifest.json").read_text(encoding="utf-8"))
+        if document.get("snapshot_hash") != expected_snapshot_id:
+            raise ValueError("candidate snapshot id does not match the frozen split")
+        if sha256_file(snapshot_root / "manifest.json") != expected_manifest_sha256:
+            raise ValueError("candidate snapshot manifest checksum does not match the frozen split")
+    connection = duckdb.connect(config={"threads": "4", "memory_limit": "4GB"})
     predicates = sorted(TARGET_KIND_BY_PREDICATE)
     placeholders = ", ".join("?" for _ in predicates)
-    connection = duckdb.connect()
     try:
-        connection.execute("SET threads=4")
         rows = connection.execute(
-            f"""SELECT predicate, object FROM read_parquet('{_sql_path(snapshot_root)}/statements/*.parquet')
-            WHERE predicate IN ({placeholders}) GROUP BY predicate, object""",
-            predicates,
+            f"""SELECT DISTINCT predicate,
+                CASE WHEN predicate = ? THEN subject ELSE object END AS object_id
+            FROM read_parquet('{_sql_path(snapshot_root)}/statements/*.parquet')
+            WHERE source_id = 'ced' AND predicate IN ({placeholders})""",
+            [TREATMENT, *predicates],
         ).fetchall()
     finally:
         connection.close()
-    candidates: dict[TargetKind, set[str]] = {"phenotype": set(), "mutation": set()}
+    candidates: dict[TargetKind, set[str]] = {kind: set() for kind in TARGET_KINDS}
     for predicate, object_id in rows:
         candidates[TARGET_KIND_BY_PREDICATE[predicate]].add(object_id)
-    return {kind: tuple(sorted(values)) for kind, values in candidates.items()}
+    result: dict[TargetKind, tuple[str, ...]] = {kind: tuple(sorted(values)) for kind, values in candidates.items()}
+    empty = [kind for kind in TARGET_KINDS if not result[kind]]
+    if empty:
+        raise ValueError(f"typed candidate universe is empty for: {empty}")
+    return result
 
 
 def load_semantic_vectors(dataset_root: Path, entity_ids: Collection[str]) -> dict[str, np.ndarray]:
@@ -781,6 +1185,8 @@ def load_semantic_vectors(dataset_root: Path, entity_ids: Collection[str]) -> di
 __all__ = [
     "MUTATION_PREDICATES",
     "PHENOTYPE_PREDICATE",
+    "TARGET_KINDS",
+    "TARGET_KIND_BY_PREDICATE",
     "ClinicalStatement",
     "CooccurrenceRanker",
     "KernelProfileRanker",
@@ -794,8 +1200,12 @@ __all__ = [
     "evaluate_masked_profiles",
     "load_candidate_objects",
     "load_clinical_statements",
+    "load_frozen_clinical_statements",
     "load_semantic_vectors",
+    "object_side_features",
     "profile_examples",
     "profile_features",
+    "reference_rows",
     "semantic_profile_scores",
+    "typed_candidate_objects",
 ]

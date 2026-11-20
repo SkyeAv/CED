@@ -268,6 +268,33 @@ def _definition(predicate: str) -> PredicateRegistryEntry:
     return _entry(predicate, "unclassified")
 
 
+REGISTRY_PREDICATES: tuple[str, ...] = tuple(
+    sorted(
+        {
+            PHENOTYPE,
+            TREATMENT,
+            TREATS,
+            LOCATION,
+            "biolink:located_in",
+            "biolink:affects",
+            *MUTATION_PREDICATES,
+            "biolink:associated_with",
+            "biolink:predisposes_to_condition",
+            "biolink:causes",
+            "biolink:exacerbates_condition",
+            "biolink:contraindicated_in",
+            "biolink:gene_associated_with_condition",
+            "biolink:has_mode_of_inheritance",
+        }
+    )
+)
+
+
+def predicate_registry() -> dict[str, PredicateRegistryEntry]:
+    """Canonical registry definitions for every known curated predicate."""
+    return {predicate: _definition(predicate) for predicate in REGISTRY_PREDICATES}
+
+
 def curated_predicate_counts(sections: Iterable[PreparedSection]) -> Counter[str]:
     counts: Counter[str] = Counter()
     for section in sections:
@@ -446,6 +473,18 @@ def _study_size(attributes: Mapping[str, object], statement_id: str) -> float | 
     if len(sizes) > 1:
         raise ValueError(f"conflicting supporting-study sizes for {statement_id}")
     return next(iter(sizes), None)
+
+
+def statement_study_size(attributes: Mapping[str, object], statement_id: str) -> float | None:
+    """Reconcile edge and supporting-study denominators without curated-table fallback."""
+    return _reconcile_number(
+        statement_id,
+        "study_size",
+        [
+            (_numeric(attributes, "study_size", statement_id), "edge"),
+            (_study_size(attributes, statement_id), "supporting_study"),
+        ],
+    )[0]
 
 
 def _reconcile_number(

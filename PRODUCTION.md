@@ -286,6 +286,33 @@ training pool. Final-test evaluation remains `masked_profile`; background graph
 evaluation remains `cold_group`. No held-out evaluation or test-statement rows
 were read during this story.
 
+## US-014 generic masked targets and fractions (2026-11-20)
+
+`clinical_profile.py` now derives phenotype, mutation, treatment, and location
+targets from the predicate registry. Treatment targets are qualifier-derived
+`applied_to_treat` subjects, mutation predicates share one target kind, and
+`located_in` exon statements remain object-side context. Strict masking covers
+subject, object, and nested qualifier positions. Frozen CV loading binds the
+snapshot, dataset, group index, and split manifest; masked final-test reads
+require the sentinel-guarded entry point.
+
+The candidate-only DuckDB query returns distinct registry-typed CED endpoints,
+with treatment in subject position, and no clinical statement rows. On split
+`4a26342c76b92c7d646ead5699947322ee649379e7a3ac374b2a144092be235b`, the
+397/49/82/25 phenotype/mutation/treatment/location universes exactly reproduce
+the census. The CV/train-only load contains 1,069 statements and 891 target
+units (685 phenotype, 80 mutation, 76 treatment, 50 location).
+
+`clinical_fraction.py` reconciles edge and supporting-study denominators,
+uses the census fraction-compatible quantity contract, and collapses identical
+quantities across curated sections while retaining all lineage. All five CV
+folds have supported fraction evaluation: 197 distinct non-test targets with
+MAE and fold-specific train-mean baselines. This is a measurement artifact,
+not an above-baseline claim. The smoke artifact is
+`wenceslaus:/local_raid1/sgoetz/Code/ISB/CED/.ced/production/us014-contract-smoke.json`,
+SHA-256 `e0e99d01a23b1b41f5300bc5279a172d28e126f5af94ec154d3d63ae3d8a2e6f`.
+It records `test_consulted=false` and `test_statement_rows_read=0`.
+
 ## Compute and scientific scope
 
 The hard Modal allowance is $30. Do not change it. Record actual billing around
