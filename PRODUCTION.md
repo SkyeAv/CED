@@ -313,6 +313,32 @@ not an above-baseline claim. The smoke artifact is
 SHA-256 `e0e99d01a23b1b41f5300bc5279a172d28e126f5af94ec154d3d63ae3d8a2e6f`.
 It records `test_consulted=false` and `test_statement_rows_read=0`.
 
+## US-015 grouped-CV baselines (2026-11-20)
+
+`clinical-baselines-v2.json` contains four preregistered baseline families on
+five masked-profile CV folds: frequency, normalized-PMI cooccurrence,
+nearest-profile cosine, and one cosine-kernel-ridge configuration. The four
+old test groups are train-only references. Evaluation support is 586 phenotype,
+71 mutation, 65 treatment, and 46 location targets, exactly matching the frozen
+fold registry. Reported study denominators provide family sizes for all 50
+non-test groups (155 total); no target-count weighting fallback was used.
+
+Hits@10 is primary and MRR secondary. Cooccurrence treatment is the only
+baseline with an above-frequency Hits@10 paired cluster-bootstrap CI: 0.646154
+versus 0.507692, difference 0.138462, 95% CI [0.016949, 0.267612]. Its MRR is
+0.438350 versus 0.193358, difference 0.244992, 95% CI [0.116016, 0.353793].
+Phenotype and mutation Hits@10 improvement intervals include zero; their
+significant gains are in secondary or Hits@1/3 metrics. No location method has
+an above-frequency Hits@10 interval. These are CV baseline results, not
+final-test or clinical-benefit claims.
+
+Artifact: `wenceslaus:/local_raid1/sgoetz/Code/ISB/CED/.ced/production/clinical-baselines-v2.json`,
+SHA-256 `4bcad64f2c32c06ae5620105fb6f166148c364944ecf6ec01196a198e92ffec1`.
+The independent audit is `clinical-baselines-v2-audit.json`, SHA-256
+`03a3a1338a45d7e4c1f4e2ace3a6e7f5b58becaefe35b8814d41e05c977cd8b6`.
+It verifies fold identities, support, candidate counts, CI/claim logic, and
+zero final-test rows. The artifact records `test_consulted=false`.
+
 ## Compute and scientific scope
 
 The hard Modal allowance is $30. Do not change it. Record actual billing around
