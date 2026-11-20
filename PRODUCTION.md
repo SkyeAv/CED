@@ -213,6 +213,19 @@ show an architecture gain. The audited artifacts are
 `990c9584f849fa6d711c093895c5014faf2806ec2c02de4ec2be5ef3fed47771`.
 No further test-set tuning is permitted.
 
+## Loop 2 source refresh and HPO audit (2026-11-20)
+
+The isolated post-PR #26 CED build includes 24 families and 38 case reports.
+The audit reconciled 1,076 curated phenotype-valued slots with the canonical
+snapshot; 183 distinct local phenotype IDs remain, including 177 used by
+`has_phenotype`. None matched a label in the 16,420 direct `HP:` records in
+[cached Ubergraph release 1.0.4](https://kgx-storage.ci.transltr.io/releases/ubergraph/1.0.4/)
+(source version 2026-10-02). The cached records do not establish EXACT synonym
+scope, so the audit cannot rule out synonym matches in a full HPO release.
+No identifiers or source annotations changed. Per-ID evidence and provenance
+are in `wenceslaus:.ced/production/curation-audit.json` (SHA-256
+`96843d4b0176d8c6462b88a11c3764251fbd025d7ed2bb2924e5b29de7fe11c7`).
+
 ## Compute and scientific scope
 
 The hard Modal allowance is $30. Do not change it. Record actual billing around
