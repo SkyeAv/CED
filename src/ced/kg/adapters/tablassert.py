@@ -234,7 +234,7 @@ class TablassertAdapter:
         for section in value.get("sections", []):
             self._normalize_source(section)
 
-    def _canonical_predicate(self, predicate: str) -> str:
+    def canonical_predicate(self, predicate: str) -> str:
         from tablassert.biolink import Predicates
 
         if predicate in self.source.mapping.predicate_overrides:
@@ -273,7 +273,7 @@ class TablassertAdapter:
                     ]
                     lineage = {
                         "ced_original_predicate": original,
-                        "ced_predicate": self._canonical_predicate(original),
+                        "ced_predicate": self.canonical_predicate(original),
                         "ced_source_config": str(table),
                         "ced_section_index": str(section["section_index"]),
                     }

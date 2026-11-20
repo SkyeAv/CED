@@ -226,6 +226,28 @@ No identifiers or source annotations changed. Per-ID evidence and provenance
 are in `wenceslaus:.ced/production/curation-audit.json` (SHA-256
 `96843d4b0176d8c6462b88a11c3764251fbd025d7ed2bb2924e5b29de7fe11c7`).
 
+The rebuilt canonical snapshot is
+`661e8a5aa97805511c75e08d5d8ce12614778b3d0adbb296c218bab4dd238c5e` and the
+prepared dataset is `b8e1c6b41803d50612352ed9055a9383725e156e71decd8b9eb46f6a642bcc65`.
+They contain 62 groups and 1,362 clinical statements. The cache-only text
+finalizer reused 2,493,099 of 2,493,125 unique text hashes and stopped on 26
+missing hashes without invoking an encoder. No replacement model or precision
+was substituted. The pinned weights are not available offline and the existing
+CUDA 12.8 Torch pins do not support the P100's sm_60 architecture, so
+`rebuild-encode-report.json` remains explicitly `blocked`; no new text vectors
+or GPU use are claimed.
+
+The reconciled census is `.ced/production/clinical-census.json` on wenceslaus
+(SHA-256 `1780467344bc698f4fc6bf514c3f4a378c3ef9a28f66d0b50cfd3a98301580f2`).
+It contains 892 phenotype, 101 mutation, 99 treatment, and 62 location target
+units. Section lineage recovers 68 treatment count observations across 94
+statements and 53 mutation count observations across 53 statements without
+duplicating counts across canonical mappings. Phenotype quantities include 118
+observed-zero records across 135 statements. Another 897 phenotype statements
+have an odds ratio and denominator but are not interpreted as affected
+fractions. Missing quantities and lineage are explicit; `treats` remains
+separate from `applied_to_treat`.
+
 ## Compute and scientific scope
 
 The hard Modal allowance is $30. Do not change it. Record actual billing around
