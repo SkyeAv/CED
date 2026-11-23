@@ -7,7 +7,7 @@ import pytest
 
 from ced.cli import encode_text
 from ced.config.loader import _expand_env, load_runtime
-from ced.config.models import RuntimeConfig, SplitSettings, TextEncodingSettings
+from ced.config.models import MAX_CPU_WORKERS, RuntimeConfig, SplitSettings, TextEncodingSettings, duckdb_threads
 from ced.preflight import require_cpu_worker
 from ced.remote import RemoteExecutor, run_quality_gate
 
@@ -55,7 +55,20 @@ def test_worker_environment_caps_all_thread_pools(tmp_path: Path) -> None:
     environment = runtime(tmp_path).worker_environment
     assert environment["CED_REMOTE_WORKER"] == "1"
     assert {key for key in environment if key.endswith("THREADS") or key == "POLARS_MAX_THREADS"}
-    assert set(environment.values()) >= {"1", "4"}
+    assert set(environment.values()) >= {"1", str(MAX_CPU_WORKERS)}
+
+
+def test_duckdb_threads_defaults_to_one_and_accepts_the_80_cpu_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CED_DUCKDB_THREADS", raising=False)
+    assert duckdb_threads() == 1
+    monkeypatch.setenv("CED_DUCKDB_THREADS", "80")
+    assert duckdb_threads() == MAX_CPU_WORKERS
+    monkeypatch.setenv("CED_DUCKDB_THREADS", "81")
+    with pytest.raises(ValueError, match="between 1 and 80"):
+        duckdb_threads()
+    monkeypatch.setenv("CED_DUCKDB_THREADS", "invalid")
+    with pytest.raises(ValueError, match="must be an integer"):
+        duckdb_threads()
 
 
 def test_remote_command_never_executes_pipeline_locally(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -83,7 +96,7 @@ def test_pytest_defaults_to_bounded_xdist(tmp_path: Path) -> None:
     pyproject = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
     options = shlex.split(pyproject["tool"]["pytest"]["ini_options"]["addopts"])
     workers = runtime(tmp_path).cpu_workers
-    assert workers == 4
+    assert workers == MAX_CPU_WORKERS
     assert options == [
         "-m",
         "not network and not gpu and not fullmap and not perf",

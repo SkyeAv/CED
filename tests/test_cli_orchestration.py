@@ -260,8 +260,10 @@ def test_require_cpu_worker_rejects_foreign_hosts_and_worker_overflow(
     with pytest.raises(RuntimeError, match="CPU stages must run on wenceslaus"):
         require_cpu_worker(config)
     monkeypatch.setattr(socket, "gethostname", lambda: "wenceslaus")
-    with pytest.raises(RuntimeError, match="may not exceed four"):
-        require_cpu_worker(config.model_copy(update={"cpu_workers": 5}))
+    monkeypatch.setattr("ced.preflight.is_remote_worker", lambda: True)
+    require_cpu_worker(config)
+    with pytest.raises(RuntimeError, match="may not exceed 80"):
+        require_cpu_worker(config.model_copy(update={"cpu_workers": 81}))
 
 
 def test_require_program_disk_and_fullmap_guards(tmp_path: Path) -> None:

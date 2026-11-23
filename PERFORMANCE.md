@@ -8,8 +8,10 @@ were dropped during conflict resolution because that implementation superseded
 them. Preparation remains covered by `scripts/bench_prepare.py` and the existing
 preparation tests; this report contains the 13 remaining applicable hotspots.
 
-All benchmarks ran on `wenceslaus.systemsbiology.net` with `CED_REMOTE_WORKER=1`,
-`CED_CPU_WORKERS=4`, and the repository's thread-pool caps. Final records were
+Historical benchmark records ran on `wenceslaus.systemsbiology.net` with
+`CED_REMOTE_WORKER=1`, `CED_CPU_WORKERS=4`, and the repository's then-current
+thread-pool caps. Those records remain four-worker evidence. New runs may use
+up to all 80 CPU workers with matching thread limits. Final records were
 written between 2026-11-12T19:53:07Z and 2026-11-12T19:53:13Z.
 
 Each cell is `mean [min, max]` wall time. Speedup is baseline mean divided by
@@ -21,7 +23,7 @@ JSON and per-run records are stored under the gitignored `.ced/perf/` directory.
 Reproduce with:
 
 ```sh
-ssh wenceslaus 'cd /local_raid1/sgoetz/Code/ISB/CED-optimizations && export CED_REMOTE_WORKER=1 CED_CPU_WORKERS=4 PYTHONUTF8=1 && uv run --no-sync pytest -m perf --disable-warnings -q'
+ssh wenceslaus 'cd /local_raid1/sgoetz/Code/ISB/CED-optimizations && export CED_REMOTE_WORKER=1 CED_CPU_WORKERS=80 PYTHONUTF8=1 && uv run --no-sync pytest -m perf --disable-warnings -q'
 ```
 
 Final result: `9 passed, 102 deselected, 6 warnings in 9.42s`.

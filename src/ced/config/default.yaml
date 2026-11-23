@@ -3,7 +3,7 @@ remote_host: ${CED_REMOTE_HOST:-wenceslaus}
 remote_project: ${CED_REMOTE_PROJECT:-/local_raid1/sgoetz/Code/ISB/CED}
 artifact_root: ${CED_ARTIFACT_ROOT:-.ced}
 fullmap: ${CED_FULLMAP:-/home/sgoetz/Desktop/fullmap}
-cpu_workers: ${CED_CPU_WORKERS:-4}
+cpu_workers: ${CED_CPU_WORKERS:-80}
 memory_limit: ${CED_MEMORY_LIMIT:-16GB}
 disk_reserve_gb: ${CED_DISK_RESERVE_GB:-32}
 download_connections: ${CED_DOWNLOAD_CONNECTIONS:-8}

@@ -5,7 +5,7 @@ CED builds an extensible biomedical knowledge graph from declarative sources and
 ## Safety boundary
 
 - The local workstation edits, reads, syncs, and orchestrates. It does not run tests, builds, downloads, or CPU-heavy Python.
-- `wenceslaus` runs all hermetic tests, lint/type checks, fetches, builds, canonicalization, tensor preparation, and CPU evaluation with at most four workers.
+- `wenceslaus` runs all hermetic tests, lint/type checks, fetches, builds, canonicalization, tensor preparation, and CPU evaluation with up to all 80 CPU workers.
 - Modal runs GPU training and inference only. It never downloads sources, builds the graph, prepares tensors, or performs CPU preprocessing.
 - Routine verification uses synthetic fixtures and mocks. Large downloads, full builds, dataset preparation, Modal smoke jobs, and paid GPU runs require explicit approval.
 - `ced fetch` is the only source acquisition command. Publication embeddings may be downloaded only by an explicit `ced encode-publications --download --yes`; cached artifacts are the default and builds never download implicitly.
@@ -31,7 +31,8 @@ Important environment variables:
 | `CED_REMOTE_PROJECT` | Isolated remote checkout |
 | `CED_ARTIFACT_ROOT` | Gitignored artifact directory, relative to the remote project |
 | `CED_FULLMAP` | Existing fullmap database path |
-| `CED_CPU_WORKERS` | Hard CPU worker cap; must remain `4` |
+| `CED_CPU_WORKERS` | CPU worker count; default and maximum `80` on wenceslaus |
+| `CED_DUCKDB_THREADS` | Per-process DuckDB threads; `ced` derives it from the CPU budget and uses `1` per pytest worker |
 | `CED_DOWNLOAD_JOBS` | Artifacts downloaded concurrently by `ced fetch`; `1`-`4` |
 | `CED_TEXT_GPU` | Modal text inference GPU; default `L4` |
 | `CED_DOWNLOAD_CONNECTIONS` | Connections per file for `aria2`, and the segment cap for `http`; `1`-`32` |
@@ -80,7 +81,7 @@ python -m ced.local_training <dataset-id> \
 
 `--without-publications` disables publication features without changing clinical exclusions. The local inference wrapper reads the registered exclusion artifact and publication setting from `run-config.json`; it rejects stale cached embeddings or scores produced with different background inputs.
 
-`ced check` runs the full remote gate: `uv lock --check`, Ruff, Pyright, pytest, and strict YAML lint. The gate runs pytest with four xdist workers and one thread per worker, excludes `network`, `gpu`, `fullmap`, and `perf` tests by default, and fails below 90% coverage of `src/ced` (`pytest-cov`, configured in `pyproject.toml`); use `uv run pytest -n 0` remotely for serial debugging. The prek pre-push hook runs this gate on wenceslaus. On the laptop, run `ced check` first and use `git push --no-verify` so no check executes locally.
+`ced check` runs the full remote gate: `uv lock --check`, Ruff, Pyright, pytest, and strict YAML lint. The gate runs pytest with 80 xdist workers and one BLAS/OpenMP/DuckDB thread per worker (`CED_DUCKDB_THREADS=1`), excludes `network`, `gpu`, `fullmap`, and `perf` tests by default, and fails below 90% coverage of `src/ced` (`pytest-cov`, configured in `pyproject.toml`); use `uv run pytest -n 0` remotely for serial debugging. The prek pre-push hook runs this gate on wenceslaus. On the laptop, run `ced check` first and use `git push --no-verify` so no check executes locally.
 
 ## Acquisition and concurrency
 

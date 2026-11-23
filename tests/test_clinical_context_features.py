@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -13,6 +14,7 @@ from ced.model.clinical_context_features import (
     provenance_grid_entries,
 )
 from ced.model.clinical_profile import ClinicalStatement, ProfileTarget, TargetKind
+from ced.model.topology import load_topology_config
 
 
 def row(
@@ -190,6 +192,63 @@ def test_observed_zero_is_absence_not_positive_numeric_support() -> None:
     assert "group|absent|derived|effect_fraction|0" in features.tokens
     assert "group|numeric|effect_size|0" not in features.tokens
     assert "group|derived|effect_fraction|0" not in features.tokens
+
+
+def test_raw_direction_is_preserved_and_missing_opposites_are_derived() -> None:
+    target = ProfileTarget("CED:Family_3", "validation", "phenotype", "HP:A", ("biolink:has_phenotype",))
+    forward = row("forward", object_id="HP:B")
+    reverse = replace(forward, statement_id="reverse", subject="HP:B", object="CED:Family_3")
+    config = ContextFeatureConfig(hash_dimension=64)
+    outgoing = build_context_features([forward], target, config, candidate="HP:B")
+    incoming = build_context_features([reverse], target, config, candidate="HP:B")
+    assert "group|out|biolink:has_phenotype|HP:B" in outgoing.tokens
+    assert "candidate|in|biolink:has_phenotype|CED:Family_3" in outgoing.tokens
+    assert "group|in|biolink:has_phenotype|HP:B" in incoming.tokens
+    assert "candidate|out|biolink:has_phenotype|CED:Family_3" in incoming.tokens
+    assert outgoing.tokens != incoming.tokens
+
+    topology = load_topology_config()
+    symmetric = replace(forward, predicate=sorted(topology.symmetric_predicates)[0])
+    derived = build_context_features(
+        [symmetric], target, ContextFeatureConfig(hash_dimension=64, include_biolink_opposites=True), candidate="HP:B"
+    )
+    predicate = symmetric.predicate
+    assert f"candidate|in|{predicate}|CED:Family_3" in derived.tokens
+    assert f"candidate|opposite|out|{predicate}|CED:Family_3" in derived.tokens
+    assert f"group|opposite|in|{predicate}|HP:B" in derived.tokens
+    present = replace(symmetric, statement_id="present", subject="HP:B", object="CED:Family_3")
+    complete = build_context_features(
+        [symmetric, present],
+        target,
+        ContextFeatureConfig(hash_dimension=64, include_biolink_opposites=True),
+        candidate="HP:B",
+    )
+    assert not any("opposite|" in token for token in complete.tokens)
+
+
+def test_inverse_opposite_uses_mapped_predicate_and_cannot_recreate_masked_target() -> None:
+    target = ProfileTarget("CED:Family_3", "validation", "phenotype", "HP:A", ("biolink:has_phenotype",))
+    source = row("source", object_id="HP:B")
+    topology = load_topology_config()
+    left, right = topology.swap_pairs()[0]
+    statement = replace(source, predicate=left)
+    derived = build_context_features(
+        [statement], target, ContextFeatureConfig(hash_dimension=64, include_biolink_opposites=True), candidate="HP:B"
+    )
+    assert f"candidate|in|{left}|CED:Family_3" in derived.tokens
+    assert f"candidate|opposite|out|{right}|CED:Family_3" in derived.tokens
+    assert f"group|opposite|in|{right}|HP:B" in derived.tokens
+
+    masked_target = replace(target, object="HP:B", predicates=(right,))
+    incoming = replace(statement, subject="HP:B", object="CED:Family_3")
+    masked = build_context_features(
+        [incoming],
+        masked_target,
+        ContextFeatureConfig(hash_dimension=64, include_biolink_opposites=True),
+        candidate="HP:B",
+    )
+    assert f"group|opposite|out|{right}|HP:B" not in masked.tokens
+    assert not any(token.startswith("candidate|opposite|") for token in masked.tokens)
 
 
 def test_provenance_and_publication_toggles_are_independent() -> None:

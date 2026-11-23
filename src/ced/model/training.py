@@ -21,6 +21,7 @@ from ced.model.dense_features import RandomProjectionProvider, SemanticFeaturePr
 from ced.model.encoder import RelationalAttentionEncoder
 from ced.model.feature_index import FeatureIndex, load_feature_metadata
 from ced.model.losses import AuxiliaryAttributeDecoder, auxiliary_loss, link_loss
+from ced.model.message_opposites import augment_biolink_opposites
 from ced.model.schemas import (
     GraphBatch,
     PublicationFeatureStore,
@@ -31,6 +32,7 @@ from ced.model.schemas import (
 )
 from ced.model.semantic import SemanticFeatureProvider as StatementSemanticFeatureProvider
 from ced.model.statement_features import StatementAttributeProvider
+from ced.model.topology import biolink_opposite_relation_ids, load_topology_config
 
 Device = Literal["auto", "cpu", "cuda"]
 
@@ -239,6 +241,7 @@ def config_hash(
     attribute_weight: float = 0.1,
     statement_exclusion_sha256: str | None = None,
     include_publications: bool = True,
+    biolink_opposites_sha256: str | None = None,
 ) -> str:
     payload = {
         "dataset_id": document.get("dataset_id"),
@@ -256,6 +259,8 @@ def config_hash(
         payload["statement_exclusion_sha256"] = statement_exclusion_sha256
     if not include_publications:
         payload["include_publications"] = False
+    if biolink_opposites_sha256 is not None:
+        payload["biolink_opposites_sha256"] = biolink_opposites_sha256
     if document.get("statement_attributes"):
         payload.update(
             model_version=5,
@@ -442,6 +447,7 @@ def train_step(
     use_bf16: bool = False,
     context_stats: list[int] | None = None,
     excluded_statement_ids: torch.Tensor | None = None,
+    opposite_relations: torch.Tensor | None = None,
 ) -> float:
     reset_feature_loss = getattr(model.features, "reset_autoencoder_loss", None)
     if callable(reset_feature_loss):
@@ -453,12 +459,28 @@ def train_step(
     positive = _load(graph.positive_statement_id, root, device)
     global_nodes = _load(graph.global_node_id, root, device)
     positive_keep: torch.Tensor | None = None
+    forbidden_edge_index: torch.Tensor | None = None
+    forbidden_relations: torch.Tensor | None = None
     if excluded_statement_ids is not None:
+        excluded = excluded_statement_ids.to(statement_id.device)
+        excluded_messages = torch.isin(statement_id, excluded)
+        forbidden_edge_index = edge_index[:, excluded_messages]
+        forbidden_relations = relation_id[excluded_messages]
         edge_index, relation_id, edge_type_id, statement_id, positive, positive_keep = _filter_statement_exclusions(
             edge_index, relation_id, edge_type_id, statement_id, positive, excluded_statement_ids
         )
         if positive.numel() == 0:
             raise _AllStatementsExcluded
+    if opposite_relations is not None:
+        edge_index, relation_id, edge_type_id, statement_id = augment_biolink_opposites(
+            edge_index,
+            relation_id,
+            edge_type_id,
+            statement_id,
+            opposite_relations,
+            forbidden_edge_index=forbidden_edge_index,
+            forbidden_relations=forbidden_relations,
+        )
     unique_statements = torch.unique(statement_id)
     selected = _supervision_mask(positive, unique_statements)
     positive = positive[selected]
@@ -596,6 +618,7 @@ def train_batches(
     text_store: TextStore = "host_fp32",
     excluded_statement_ids: Sequence[int] | None = None,
     include_publications: bool = True,
+    biolink_opposites: bool = False,
 ) -> dict[str, Any]:
     document = json.loads((root / "manifest.json").read_text())
     examples = [TrainingExample.model_validate(item) for item in document["batches"]]
@@ -610,6 +633,9 @@ def train_batches(
     excluded = canonical_statement_ids(excluded_statement_ids or [])
     exclusion_sha256 = statement_exclusion_hash(excluded) if excluded else None
     excluded_tensor = torch.tensor(excluded, dtype=torch.int64, device=resolved_device)
+    opposite = biolink_opposite_relation_ids(root) if biolink_opposites else None
+    opposite_tensor = torch.from_numpy(opposite).to(resolved_device) if opposite is not None else None
+    opposites_sha256 = load_topology_config().config_sha256 if biolink_opposites else None
     model = build_model(
         document,
         root,
@@ -650,6 +676,7 @@ def train_batches(
         attribute_weight=attribute_weight,
         statement_exclusion_sha256=exclusion_sha256,
         include_publications=include_publications,
+        biolink_opposites_sha256=opposites_sha256,
     )
     requested_start_epoch = start_epoch
     requested_start_cursor = start_cursor
@@ -659,6 +686,12 @@ def train_batches(
             statement_exclusion_sha256=exclusion_sha256,
             excluded_statement_ids=len(excluded),
             excluded_batches=0,
+        )
+    if opposite is not None:
+        metrics.update(
+            biolink_opposites=True,
+            biolink_opposites_sha256=opposites_sha256,
+            mapped_opposite_relations=int((opposite >= 0).sum()),
         )
     total = 0.0
     trained = 0
@@ -802,6 +835,7 @@ def train_batches(
                         use_bf16=use_bf16,
                         context_stats=context_stats,
                         excluded_statement_ids=excluded_tensor if excluded else None,
+                        opposite_relations=opposite_tensor,
                     )
                     break
                 except _AllStatementsExcluded:
@@ -881,6 +915,12 @@ def train_batches(
         )
     if not include_publications:
         metrics["include_publications"] = False
+    if opposite is not None:
+        metrics.update(
+            biolink_opposites=True,
+            biolink_opposites_sha256=opposites_sha256,
+            mapped_opposite_relations=int((opposite >= 0).sum()),
+        )
     if checkpoint_path is not None:
         numpy_state = np.random.get_state()
         _save_checkpoint(

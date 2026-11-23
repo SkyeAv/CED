@@ -56,8 +56,8 @@ DEFAULT_CHECKPOINT_EVERY = 500
 def require_gpu_worker(runtime: RuntimeConfig) -> None:
     """Confirm this is the sanctioned workstation and that an accelerator is actually present.
 
-    Deliberately not ``require_cpu_worker``: that guard caps CPU workers at four for preprocessing
-    stages. GPU ranks are a separate axis, and each sets its own intra-op thread count instead.
+    Deliberately not ``require_cpu_worker``: preprocessing and GPU ranks are separate axes, and
+    each GPU rank sets its own measured intra-op thread count instead.
     """
     if not is_remote_worker() or not socket.gethostname().startswith("wenceslaus"):
         raise RuntimeError("local GPU training must run on wenceslaus through the ced remote worker")
@@ -127,7 +127,11 @@ def open_train_run(runtime: RuntimeConfig, dataset: str, *, learning_rate: float
 
 
 def _register_background_options(
-    run_root: Path, path: Path | None, exclusion: ClinicalExclusion | None, include_publications: bool
+    run_root: Path,
+    path: Path | None,
+    exclusion: ClinicalExclusion | None,
+    include_publications: bool,
+    biolink_opposites: bool = False,
 ) -> None:
     """Persist opt-in graph-input changes so inference cannot silently reconstruct a different model."""
     config_path = run_root / "run-config.json"
@@ -139,10 +143,17 @@ def _register_background_options(
         "statement_exclusion_sha256": exclusion.exclusion_sha256 if exclusion is not None else None,
         "include_publications": include_publications,
     }
+    if biolink_opposites or config.get("biolink_opposites", False):
+        expected["biolink_opposites"] = biolink_opposites
     existing = {key: config.get(key, True if key == "include_publications" else None) for key in expected}
     if config.get("background_options_registered") and existing != expected:
         raise ValueError("resumed run uses different background-graph options")
-    if exclusion is None and include_publications and not config.get("background_options_registered"):
+    if (
+        exclusion is None
+        and include_publications
+        and not biolink_opposites
+        and not config.get("background_options_registered")
+    ):
         return
     config.update(expected, background_options_registered=True)
     atomic_write_json(config_path, config)
@@ -164,6 +175,7 @@ def train_local(
     run_root: Path | None = None,
     clinical_exclusion: Path | None = None,
     include_publications: bool = True,
+    biolink_opposites: bool = False,
 ) -> Path:
     """Train one seed on one local GPU and return the run directory.
 
@@ -189,7 +201,7 @@ def train_local(
     if run_root is None:
         run_root, _ = open_train_run(runtime, dataset, learning_rate=learning_rate)
     run_root.mkdir(parents=True, exist_ok=True)
-    _register_background_options(run_root, clinical_exclusion, exclusion, include_publications)
+    _register_background_options(run_root, clinical_exclusion, exclusion, include_publications, biolink_opposites)
 
     resolved = resolve_device("auto")
     if threads is None:
@@ -218,6 +230,7 @@ def train_local(
         text_store=text_store,
         excluded_statement_ids=exclusion.statement_ids if exclusion is not None else None,
         include_publications=include_publications,
+        biolink_opposites=biolink_opposites,
     )
 
     elapsed = time.perf_counter() - started
@@ -260,6 +273,8 @@ def train_local(
         )
     if not include_publications:
         summary["include_publications"] = False
+    if biolink_opposites:
+        summary["biolink_opposites"] = True
     atomic_write_json(run_root / "metrics.json", summary)
     print(
         f"[local] complete: {trained} batches in {elapsed:.1f}s ({summary['ms_per_batch']} ms/batch) "
@@ -299,6 +314,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--run-root", default=None, help="run directory; resumes if it holds a checkpoint")
     parser.add_argument("--clinical-exclusion", default=None, help="whole-cohort clinical exclusion artifact")
     parser.add_argument("--without-publications", action="store_true", help="disable publication features")
+    parser.add_argument(
+        "--biolink-opposites",
+        action="store_true",
+        help="add missing directed symmetric/inverse messages under pinned Biolink topology",
+    )
     arguments = parser.parse_args(argv)
 
     train_local(
@@ -316,6 +336,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         run_root=Path(arguments.run_root) if arguments.run_root else None,
         clinical_exclusion=Path(arguments.clinical_exclusion) if arguments.clinical_exclusion else None,
         include_publications=not arguments.without_publications,
+        biolink_opposites=arguments.biolink_opposites,
     )
 
 

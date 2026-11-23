@@ -1,0 +1,54 @@
+schema_version: 1
+preregistration_id: us017-context-v1
+preregistered: true
+pilot: false
+selection_mode: grouped_kfold_cv
+directionality: biolink_directed_v10
+biolink_opposites: true
+biolink_opposites_sha256: a5cce08af02b811301cf735092e5b4e1138ce422549bea22fdd7d37298b09d49
+primary_metric: hits@10
+secondary_metric: mrr
+encoder_sources:
+  - context_query
+  - profile_query
+feature_variants:
+  - name: core
+    include_provenance: false
+    include_publications: false
+  - name: provenance
+    include_provenance: true
+    include_publications: false
+context_widths:
+  - 64
+  - 128
+hidden_widths:
+  - 16
+  - 32
+head_sharing:
+  - shared
+  - separate
+kernel_regularization:
+  - 0.1
+  - 1.0
+seeds:
+  - 20261120
+  - 20261121
+negative_ratios:
+  - null
+epochs: 40
+learning_rate: 0.001
+weight_decay: 0.0001
+context_cap: 128
+feature_hash_seed: 20261120
+representation_width: 32
+representation_sha256: {}
+representation_metadata: {}
+checkpoint_interval: 10
+bootstrap_iterations: 2000
+bootstrap_seed: 20261120
+selection_rule: significant_hits10_then_mrr_then_parsimony
+frequency_retention: retain_when_no_challenger_has_paired_hits10_ci_above_zero
+unavailable_encoder_sources:
+  background: full US-016 background or per-fold encoder outputs have not been generated
+  frozen_text: the prepared v2 dataset has no dense text store
+  publication_vectors: the prepared v2 dataset has no publication tensor store

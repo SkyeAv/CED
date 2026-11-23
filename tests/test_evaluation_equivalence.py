@@ -27,7 +27,7 @@ from support import write_table  # noqa: E402
 from ced.model.evaluation import _build_positives, _full_messages, _score_relation_batch, evaluate_dataset  # noqa: E402
 from ced.model.prepare import save_tensor  # noqa: E402
 from ced.model.shards import _edge_type_ids  # noqa: E402
-from ced.model.training import build_model  # noqa: E402
+from ced.model.training import build_model, train_batches  # noqa: E402
 
 
 def _assert_full_messages_match(seed: int, *, nodes: int = 40, edges: int = 240, relations: int = 3) -> None:
@@ -70,6 +70,21 @@ def test_full_messages_match_on_random_graphs() -> None:
         _assert_full_messages_match(seed)
 
 
+def test_full_messages_use_global_relation_max_for_legacy_reverse_ids() -> None:
+    arguments = (
+        torch.tensor([[0, 1], [1, 0]]),
+        torch.tensor([0, 2]),
+        torch.tensor([0, 2]),
+        torch.tensor([0, 1]),
+    )
+    expected = full_messages_reference(*arguments)
+    produced = _full_messages(*arguments)
+    assert produced[1].tolist() == [0, 3]
+    assert produced[-1] == expected[-1]
+    for want, got in zip(expected[:-1], produced[:-1], strict=True):
+        assert torch.equal(want, got)
+
+
 def test_full_messages_rejects_missing_training_topology() -> None:
     edge_index = torch.tensor([[0], [1]])
     relations = torch.tensor([0])
@@ -77,6 +92,31 @@ def test_full_messages_rejects_missing_training_topology() -> None:
     for implementation in (full_messages_reference, _full_messages):
         with pytest.raises(ValueError, match="at least one training statement"):
             implementation(edge_index, relations, torch.tensor([2]), edge_types)
+
+
+def test_evaluation_biolink_toggle_matches_checkpoint_and_topology(
+    tmp_path: Path, synthetic_dataset: Callable[..., int]
+) -> None:
+    root = tmp_path / "dataset"
+    synthetic_dataset(root, batches=1)
+    manifest = json.loads((root / "manifest.json").read_text())
+    relation_count = int(manifest["relations"])
+    pq.write_table(
+        pa.table(
+            {
+                "id": pa.array([f"CED:test_relation_{index}" for index in range(relation_count)], pa.string()),
+                "idx": pa.array(range(relation_count), pa.int64()),
+            }
+        ),
+        root / "relations.parquet",
+    )
+    checkpoint = tmp_path / "opposites.pt"
+    train_batches(root, epochs=1, checkpoint_path=checkpoint, device="cpu", max_batches=1, biolink_opposites=True)
+    with pytest.raises(ValueError, match="opposite toggle"):
+        evaluate_dataset(root, split="test", checkpoint=checkpoint, device="cpu")
+    report = evaluate_dataset(root, split="test", checkpoint=checkpoint, device="cpu", biolink_opposites=True)
+    assert report["biolink_opposites"] is True
+    assert isinstance(report["biolink_opposites_sha256"], str)
 
 
 @pytest.mark.parametrize("ranking", ["exact", "sampled"])

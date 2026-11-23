@@ -66,6 +66,7 @@ def test_local_inference_writes_and_reuses_modal_compatible_artifacts(
             "text_store": "host_fp16",
             "excluded_statement_ids": None,
             "include_publications": True,
+            "biolink_opposites": False,
         }
     ]
     stats = json.loads((output / "inference-stats.json").read_text())

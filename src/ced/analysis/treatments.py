@@ -18,7 +18,7 @@ from ced.analysis.schemas import (
     OBSERVED_ASSOCIATION_SCHEMA,
     RANKING_SCHEMA,
 )
-from ced.config.models import AnalysisSettings
+from ced.config.models import MAX_CPU_WORKERS, AnalysisSettings, duckdb_threads
 from ced.model.contexts import TREATMENT_PREDICATES, family_context_from_json
 from ced.model.inference import REQUEST_SCHEMA
 
@@ -292,12 +292,15 @@ def aggregate_rankings(
     settings: AnalysisSettings,
     *,
     memory_limit: str = "4GB",
-    threads: int = 4,
+    threads: int | None = None,
     temp_directory: Path | None = None,
 ) -> RankingOutputs:
-    """Aggregate seed uncertainty and rank by mean raw score using bounded DuckDB queries."""
+    """Aggregate rankings with bounded DuckDB queries; callers may pass up to 80 threads."""
     if not run_scores:
         raise ValueError("at least one inference score table is required")
+    threads = duckdb_threads() if threads is None else threads
+    if not 1 <= threads <= MAX_CPU_WORKERS:
+        raise ValueError(f"threads must be between 1 and {MAX_CPU_WORKERS}")
     connection = duckdb.connect()
     try:
         connection.execute("SET memory_limit=?", [memory_limit])

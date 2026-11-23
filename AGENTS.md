@@ -11,7 +11,7 @@ Preserve distinct `applied_to_treat` and `treats` semantics, family qualifiers, 
 ## Execution safety
 
 - The local workstation is for editing, reading, synchronization, and CLI orchestration only. Do not run tests, lint, type checks, builds, downloads, Python pipelines, or other CPU-heavy work locally, including tiny tests.
-- Run every test, quality check, build, download, CPU preprocessing step, and CPU evaluation on `wenceslaus`, capped at four CPU workers. Set the process/thread limits together; do not assume application workers alone cap BLAS, Rayon, Polars, or DuckDB.
+- Run every test, quality check, build, download, CPU preprocessing step, and CPU evaluation on `wenceslaus`, allowed to use up to all 80 CPU workers on that host. Set the process/thread limits together; do not assume application workers alone cap BLAS, Rayon, Polars, or DuckDB. `ced` sets `CED_DUCKDB_THREADS` from the runtime budget and forces it to 1 per pytest-xdist worker.
 - Use `/local_raid1/sgoetz/Code/ISB/CED` as the default isolated remote checkout through `CED_REMOTE_PROJECT`. Do not disturb other remote checkouts or their uncommitted work.
 - Put long remote jobs in tmux. Local SSH sessions are orchestration, not permission to run a job interactively for hours.
 - Run Modal for GPU training/inference only. Never use Modal for tests, downloads, fullmap work, KG construction, feature preparation, negative sampling, or other CPU preprocessing.
@@ -25,7 +25,7 @@ The local `ced` process only syncs code and delegates work. `ced` is not on the 
 ```sh
 uv sync                                  # one-time per checkout
 uv run --no-sync ced sync                # sync source/config/lockfiles; never delete or expose .ced or credentials
-uv run --no-sync ced check               # remote Ruff, Pyright, four-worker pytest-xdist with a 90% coverage gate, uv lock, and YAML lint
+uv run --no-sync ced check               # remote Ruff, Pyright, 80-worker pytest-xdist with a 90% coverage gate, uv lock, and YAML lint
 uv run --no-sync ced config validate
 uv run --no-sync ced sources list        # inspect declarative sources without downloading them
 uv run --no-sync ced fetch --source chembl
@@ -90,4 +90,4 @@ Do not run those remote debugging commands locally. Do not let a local commit ho
 
 ## Verification boundary
 
-`ced check` and all smoke tests run on wenceslaus using synthetic fixtures. The `ced check` gate uses four xdist workers with one thread per worker and fails below 90% coverage of `src/ced`; use `uv run pytest -n 0` remotely for serial debugging. The `network`, `gpu`, `fullmap`, and `perf` markers are excluded from the default gate; run performance benchmarks only on wenceslaus with `uv run --no-sync pytest -m perf` (protocol in PERFORMANCE.md). Verify bounded memory, deterministic artifacts, split isolation, global typed negatives, finite gradients, checkpoint resume, and artifact checksums remotely. Do not run actual graph builds, dataset preparations, downloads, or paid Modal jobs during routine verification. Modal smoke jobs use tiny synthetic tensors and ephemeral storage, require explicit approval, and clean up in `finally`. Never download unnamed datasets or fullmap during verification.
+`ced check` and all smoke tests run on wenceslaus using synthetic fixtures. The `ced check` gate uses 80 xdist workers with one thread per worker and fails below 90% coverage of `src/ced`; use `uv run pytest -n 0` remotely for serial debugging. The `network`, `gpu`, `fullmap`, and `perf` markers are excluded from the default gate; run performance benchmarks only on wenceslaus with `uv run --no-sync pytest -m perf` (protocol in PERFORMANCE.md). Verify bounded memory, deterministic artifacts, split isolation, global typed negatives, finite gradients, checkpoint resume, and artifact checksums remotely. Do not run actual graph builds, dataset preparations, downloads, or paid Modal jobs during routine verification. Modal smoke jobs use tiny synthetic tensors and ephemeral storage, require explicit approval, and clean up in `finally`. Never download unnamed datasets or fullmap during verification.

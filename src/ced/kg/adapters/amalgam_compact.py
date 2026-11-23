@@ -13,6 +13,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from ced.acquisition.pipeline import SourceArtifacts
+from ced.config.models import MAX_CPU_WORKERS, duckdb_threads
 from ced.kg.base import batches
 from ced.kg.records import (
     CanonicalBatch,
@@ -51,9 +52,11 @@ class AmalgamCompactAdapter:
         if inventories:
             self.validate_inventory(inventories[0])
         self.size = int(self.source.mapping.options.get("batch_size", 5000))
-        self.threads = int(self.source.mapping.options.get("threads", 4))
-        if not 1 <= self.threads <= 4:
-            raise ValueError("Amalgam adapter requires one to four workers")
+        # Standalone use follows the per-process budget; build_graph supplies its divided runtime budget.
+        configured_threads = self.source.mapping.options.get("threads")
+        self.threads = duckdb_threads() if configured_threads is None else int(configured_threads)
+        if not 1 <= self.threads <= MAX_CPU_WORKERS:
+            raise ValueError(f"Amalgam adapter requires one to {MAX_CPU_WORKERS} workers")
         self.memory = str(self.source.mapping.options.get("memory_limit", "4GB"))
         self.temporary = temporary_directory or Path(".ced/tmp/amalgam-duckdb")
         self.connection = duckdb.connect()

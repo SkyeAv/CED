@@ -6,7 +6,9 @@ export CED_ARTIFACT_ROOT=.ced
 export CED_FULLMAP=/home/sgoetz/Desktop/fullmap
 # Canonical fullmap identifier for Camurati-Engelmann disease; required by ced analyze.
 # export CED_ENTITY_ID=PREFIX:IDENTIFIER
-export CED_CPU_WORKERS=4
+export CED_CPU_WORKERS=80
+# Direct interactive shells stay safe under parallel pytest; ced remote commands set this to 80.
+export CED_DUCKDB_THREADS=1
 export CED_MEMORY_LIMIT=16GB
 export CED_DISK_RESERVE_GB=32
 # Prune disconnected tree components up to this node count during preparation (0 disables).

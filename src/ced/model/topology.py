@@ -17,6 +17,8 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
+import pyarrow.parquet as pq
 from pydantic import Field, model_validator
 
 from ced.acquisition.base import sha256_file
@@ -75,6 +77,26 @@ class TopologyConfig(ConfigBase):
             f"ELSE sha256({subject} || chr(0) || {predicate} || chr(0) || {object_id}) END",
         ]
         return "CASE " + " ".join(branches)
+
+
+def biolink_opposite_relation_ids(dataset_root: Path) -> np.ndarray:
+    """Map raw relation IDs to available symmetric/inverse opposites; -1 means generic reverse."""
+    rows = pq.read_table(dataset_root / "relations.parquet", columns=["id", "idx"]).to_pylist()
+    ordered = sorted(rows, key=lambda row: int(row["idx"]))
+    if [int(row["idx"]) for row in ordered] != list(range(len(ordered))) or not ordered:
+        raise ValueError("relation vocabulary must be nonempty and densely ordered")
+    identifiers = [str(row["id"]) for row in ordered]
+    positions = {identifier: index for index, identifier in enumerate(identifiers)}
+    config = load_topology_config()
+    opposite = np.full(len(ordered), -1, dtype=np.int64)
+    for index, predicate in enumerate(identifiers):
+        if predicate in config.symmetric_predicates:
+            opposite[index] = index
+            continue
+        partner = config.canonical_predicates.get(predicate)
+        if partner is not None and partner in positions:
+            opposite[index] = positions[partner]
+    return opposite
 
 
 def load_topology_config(path: str | None = None) -> TopologyConfig:

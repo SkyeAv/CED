@@ -41,6 +41,8 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from ced.config.models import MAX_CPU_WORKERS
+
 CHILD_ENV_MARK = "CED_BENCH_CHILD"
 LONG_TEXT = "bench attribute text payload " * 8
 
@@ -225,7 +227,7 @@ def main() -> int:
         "runtime": {
             "remote_project": str(root.parent.parent),
             "artifact_root": str(root),
-            "cpu_workers": 4,
+            "cpu_workers": MAX_CPU_WORKERS,
             "memory_limit": "16GB",
             "disk_reserve_gb": arguments.disk_reserve_gb,
         },

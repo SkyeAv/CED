@@ -1,0 +1,71 @@
+schema_version: 1
+preregistration_id: us017-context-v2
+preregistered: true
+preregistration_note: >-
+  Revises the unexecuted us017-context-v1 final grid after the frozen train-loss budget
+  diagnostic and the one-fold representation and architecture pilots. The revision keeps the
+  screened context/text sources, small width and head-sharing axes, negative ratio 8, and the
+  calibrated 1000-epoch budget; it does not consult final-test rows or sealed scores. A corrected
+  100-batch leak-free background diagnostic was generated after revision, but remains excluded
+  because it is undertrained and was not screened for architecture selection.
+pilot: false
+selection_mode: grouped_kfold_cv
+directionality: biolink_directed_v10
+biolink_opposites: true
+biolink_opposites_sha256: a5cce08af02b811301cf735092e5b4e1138ce422549bea22fdd7d37298b09d49
+primary_metric: hits@10
+secondary_metric: mrr
+encoder_sources:
+  - context_query
+  - text
+feature_variants:
+  - name: core
+    include_provenance: false
+    include_publications: false
+  - name: provenance
+    include_provenance: true
+    include_publications: false
+context_widths:
+  - 16
+  - 32
+hidden_widths:
+  - 8
+  - 16
+head_sharing:
+  - shared
+  - separate
+kernel_regularization:
+  - 1.0
+seeds:
+  - 20261120
+  - 20261121
+negative_ratios:
+  - 8
+epochs: 1000
+learning_rate: 0.03
+weight_decay: 0.0001
+context_cap: 128
+feature_hash_seed: 20261120
+representation_width: 32
+representation_sha256:
+  text: 8277eb5c926fd140b3121ac7b00ef96dabbc2b37e3611e397a7fbcb3959be82e
+representation_metadata:
+  text:
+    model: RenaissanceComputing/SapBERT-PubMedBERT-BabelSynonyms-v2025-01-23
+    revision: a3dfc167497278cd3190e556c4eb717b1cbe293c
+    scope: snapshot_node_names_and_categories
+checkpoint_interval: 100
+bootstrap_iterations: 2000
+bootstrap_seed: 20261120
+selection_rule: significant_hits10_then_mrr_then_parsimony
+frequency_retention: retain_when_no_challenger_has_paired_hits10_ci_above_zero
+unavailable_encoder_sources:
+  background: >-
+    the corrected 100-batch diagnostic at
+    .ced/production/us017-background-pilot-v2.json (SHA-256
+    abfa6a3b2f569eca12c43c1f09cdeb3965458286919f00c531c10bf6753fcf40) is leak-free but
+    undertrained and was not architecture-screened; the pre-hardening artifact remains superseded
+  profile_query: >-
+    excluded by the one-fold architecture pilot after no significant Hits@10 win and no
+    dominating architecture
+  publication_vectors: the prepared v2 dataset has no publication tensor store

@@ -17,6 +17,8 @@ import numpy as np
 import pytest
 from perf_support import synthetic_graph, timed, write_record
 
+from ced.config.models import MAX_CPU_WORKERS
+
 pytestmark = pytest.mark.perf
 
 
@@ -300,7 +302,7 @@ def test_perf_merge_nodes(tmp_path: Path) -> None:
         def run() -> None:
             connection = duckdb.connect()
             try:
-                connection.execute("SET threads=4")
+                connection.execute(f"SET threads={MAX_CPU_WORKERS}")
                 implementation(next(remaining), connection, group_rows=256)
             finally:
                 connection.close()

@@ -14,6 +14,7 @@ from typing import Any
 
 import duckdb
 
+from ced.config.models import MAX_CPU_WORKERS, duckdb_threads
 from ced.kg.records import canonical_json
 from ced.kg.writer import NODE_SCHEMA, NdjsonShardWriter, ParquetShardWriter
 
@@ -64,9 +65,10 @@ def merge_nodes_reference(root: Path, connection: duckdb.DuckDBPyConnection, *, 
     return kgx.close()
 
 
-def merge_graph_reference(root: Path, *, threads: int = 4, memory: str = "4GB") -> dict[str, int]:
-    if not 1 <= threads <= 4:
-        raise ValueError("merge requires one to four workers")
+def merge_graph_reference(root: Path, *, threads: int | None = None, memory: str = "4GB") -> dict[str, int]:
+    threads = duckdb_threads() if threads is None else threads
+    if not 1 <= threads <= MAX_CPU_WORKERS:
+        raise ValueError(f"merge requires one to {MAX_CPU_WORKERS} workers")
     temporary = root / "spill"
     temporary.mkdir(parents=True, exist_ok=True)
     connection = duckdb.connect()

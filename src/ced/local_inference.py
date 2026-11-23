@@ -49,6 +49,7 @@ def inference_local(
     if exclusion is not None and config.get("statement_exclusion_sha256") != exclusion.exclusion_sha256:
         raise ValueError("inference clinical exclusion differs from its registered run configuration")
     include_publications = bool(config.get("include_publications", True))
+    biolink_opposites = bool(config.get("biolink_opposites", False))
     requests = analysis_root / ("inputs/scoring-requests.parquet" if score else "inputs/empty-requests.parquet")
     calibration = analysis_root / (
         "inputs/calibration-requests.parquet" if score else "inputs/empty-calibration-requests.parquet"
@@ -68,6 +69,7 @@ def inference_local(
         if (
             stats.get("statement_exclusion_sha256") != (exclusion.exclusion_sha256 if exclusion else None)
             or stats.get("include_publications", True) != include_publications
+            or bool(stats.get("biolink_opposites", False)) != biolink_opposites
         ):
             raise ValueError("cached inference uses different background-graph features")
         validate_checksums(output, stats["artifact_sha256"])
@@ -91,6 +93,7 @@ def inference_local(
             text_store=text_store,
             excluded_statement_ids=exclusion.statement_ids if exclusion is not None else None,
             include_publications=include_publications,
+            biolink_opposites=biolink_opposites,
         )
         checksums = stats["checksums"]
         stats["local_download_seconds"] = 0.0

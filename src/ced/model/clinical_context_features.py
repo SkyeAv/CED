@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
@@ -30,8 +31,15 @@ from ced.model.clinical_profile import (
     statement_is_masked,
 )
 from ced.model.publications import normalize_publication_id
+from ced.model.topology import TopologyConfig, load_topology_config
 
 _PROVENANCE_KEYS = ("provenance", "publication", "pmcid", "pmid", "wasderivedfrom", "source_id")
+
+
+@functools.lru_cache(maxsize=1)
+def _opposite_topology() -> TopologyConfig:
+    """Load the process-wide pinned schema once, not once per statement/candidate token."""
+    return load_topology_config()
 
 
 @dataclass(frozen=True)
@@ -42,6 +50,7 @@ class ContextFeatureConfig:
     include_provenance: bool = False
     include_publications: bool = False
     publication_dimension: int = 0
+    include_biolink_opposites: bool = False
 
     def __post_init__(self) -> None:
         if self.context_cap < 1 or self.hash_dimension < 1:
@@ -223,10 +232,41 @@ def _pool_publications(
     return tuple(float(value) for value in np.mean(np.stack(vectors), axis=0))
 
 
-def _graph_token(statement: ClinicalStatement, candidate: str) -> str:
-    if statement.subject == candidate:
-        return f"out|{statement.predicate}|{statement.object}"
-    return f"in|{statement.predicate}|{statement.subject}"
+def _directed_graph_token(subject: str, predicate: str, object_id: str, candidate: str) -> str | None:
+    if subject == candidate:
+        return f"out|{predicate}|{object_id}"
+    if object_id == candidate:
+        return f"in|{predicate}|{subject}"
+    return None
+
+
+def _graph_tokens(
+    statement: ClinicalStatement,
+    candidate: str,
+    config: ContextFeatureConfig,
+    raw_triples: set[tuple[str, str, str]],
+    masked: ProfileTarget,
+) -> frozenset[str]:
+    raw = _directed_graph_token(statement.subject, statement.predicate, statement.object, candidate)
+    tokens = {raw} if raw is not None else set()
+    if not config.include_biolink_opposites:
+        return frozenset(tokens)
+    topology = _opposite_topology()
+    opposite_predicate = statement.predicate
+    if statement.predicate not in topology.symmetric_predicates:
+        partner = topology.canonical_predicates.get(statement.predicate)
+        if partner is None:
+            return frozenset(tokens)
+        opposite_predicate = partner
+    opposite = (statement.object, opposite_predicate, statement.subject)
+    if opposite in raw_triples or (
+        opposite[0] == masked.group_id and opposite[1] in masked.predicates and opposite[2] == masked.object
+    ):
+        return frozenset(tokens)
+    derived = _directed_graph_token(*opposite, candidate)
+    if derived is not None:
+        tokens.add(f"opposite|{derived}")
+    return frozenset(tokens)
 
 
 def build_context_features(
@@ -253,6 +293,19 @@ def build_context_features(
     tokens: set[str] = set()
     group_graph = sorted(profile_features(visible, masked.group_id, masked))[: config.context_cap]
     tokens.update(f"group|{token}" for token in group_graph)
+    if config.include_biolink_opposites:
+        # Only visible raw triples suppress duplicates. Consulting masked, held-out, or excluded
+        # triples would leak their existence into the feature representation.
+        raw_group = {(statement.subject, statement.predicate, statement.object) for statement in visible}
+        derived_group = sorted(
+            {
+                f"group|{token}"
+                for statement in visible
+                for token in _graph_tokens(statement, masked.group_id, config, raw_group, masked)
+                if token.startswith("opposite|")
+            }
+        )[: config.context_cap]
+        tokens.update(derived_group)
     for statement in visible:
         tokens.update(f"group|{token}" for token in _numeric_tokens(statement))
         for key, value in sorted(qualifier_items(statement)):
@@ -275,13 +328,18 @@ def build_context_features(
         candidate_query = [
             statement for statement in candidate_query if candidate in {statement.subject, statement.object}
         ]
-        graph = sorted(
-            {
-                f"candidate|{_graph_token(statement, candidate)}"
-                for statement in [*candidate_references, *candidate_query]
-            }
-        )[: config.context_cap]
-        tokens.update(graph)
+        graph_rows = _deduplicate([*candidate_references, *candidate_query])
+        raw_graph = {(statement.subject, statement.predicate, statement.object) for statement in graph_rows}
+        graph_tokens = {
+            f"candidate|{token}"
+            for statement in graph_rows
+            for token in _graph_tokens(statement, candidate, config, raw_graph, masked)
+        }
+        # Raw and derived relations have separate deterministic budgets; enabling opposites must
+        # not displace the raw directional evidence already present in the default feature view.
+        graph = sorted(token for token in graph_tokens if "|opposite|" not in token)[: config.context_cap]
+        opposites = sorted(token for token in graph_tokens if "|opposite|" in token)[: config.context_cap]
+        tokens.update([*graph, *opposites])
         candidate_target = replace(masked, object=candidate)
         exon_rows = (
             statement

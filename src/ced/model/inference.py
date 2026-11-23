@@ -17,8 +17,10 @@ from ced.acquisition.base import atomic_write_json, sha256_file
 from ced.kg.audit import validate_checksums
 from ced.model.clinical_background import canonical_statement_ids, statement_exclusion_hash
 from ced.model.evaluation import _full_messages
+from ced.model.message_opposites import augment_biolink_opposites
 from ced.model.schemas import DatasetManifest
 from ced.model.scoring import load_scoring_state
+from ced.model.topology import biolink_opposite_relation_ids, load_topology_config
 from ced.model.training import RelationalAutoencoder, TextStore, build_model, resolve_text_store
 
 REQUEST_KEY_COLUMNS = (
@@ -88,6 +90,7 @@ def _messages(
     arrays: dict[str, np.ndarray],
     scope: Literal["all", "train"],
     excluded_statement_ids: Sequence[int] | None = None,
+    opposite_relations: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, int]:
     splits = arrays["split"]
     # Descriptive inference uses every non-schema canonical statement. Schema
@@ -115,11 +118,27 @@ def _messages(
     selected_tensor = torch.from_numpy(selected.astype(np.int64))
     edge_index = torch.from_numpy(np.stack((arrays["head"], arrays["tail"])))
     relations = torch.from_numpy(arrays["relation_id"])
-    edges, message_relations, message_types, edge_type_count = _full_messages(
-        edge_index, relations, selected_tensor, torch.from_numpy(edge_types)
-    )
     statements = torch.nonzero(selected_tensor == 0).flatten()
-    return edges, torch.cat((statements, statements)), message_relations, message_types, edge_type_count
+    if opposite_relations is None:
+        edges, message_relations, message_types, edge_type_count = _full_messages(
+            edge_index, relations, selected_tensor, torch.from_numpy(edge_types)
+        )
+        return edges, torch.cat((statements, statements)), message_relations, message_types, edge_type_count
+    if not statements.numel():
+        raise ValueError("evaluation requires at least one training statement for topology")
+    train_relations = relations[statements]
+    train_types = torch.from_numpy(edge_types)[statements]
+    excluded_indices = torch.asarray(excluded, dtype=torch.long)
+    edges, message_relations, message_types, message_statements = augment_biolink_opposites(
+        edge_index[:, statements],
+        train_relations,
+        train_types,
+        statements,
+        opposite_relations,
+        forbidden_edge_index=edge_index[:, excluded_indices],
+        forbidden_relations=relations[excluded_indices],
+    )
+    return edges, message_statements, message_relations, message_types, int(train_types.max()) + 1
 
 
 def _degree_scope(model: torch.nn.Module, scope: Literal["all", "train"]) -> None:
@@ -140,8 +159,11 @@ def _encode(
     scope: Literal["all", "train"],
     expected_edge_types: int,
     excluded_statement_ids: Sequence[int] | None = None,
+    opposite_relations: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    edges, statements, relations, edge_types, edge_type_count = _messages(arrays, scope, excluded_statement_ids)
+    edges, statements, relations, edge_types, edge_type_count = _messages(
+        arrays, scope, excluded_statement_ids, opposite_relations
+    )
     if edge_type_count > expected_edge_types:
         raise ValueError(
             f"{scope} inference edge type count {edge_type_count} differs from manifest count {expected_edge_types}"
@@ -285,6 +307,7 @@ def infer_dataset(
     text_store: TextStore = "host_fp32",
     excluded_statement_ids: Sequence[int] | None = None,
     include_publications: bool = True,
+    biolink_opposites: bool = False,
 ) -> dict[str, Any]:
     """Export hidden states and stream family-conditioned scores with no ranking on Modal."""
     started = time.perf_counter()
@@ -306,6 +329,13 @@ def infer_dataset(
         raise ValueError("inference clinical exclusions do not match the training checkpoint")
     if checkpoint_metrics.get("include_publications", True) != include_publications:
         raise ValueError("inference publication toggle does not match the training checkpoint")
+    if bool(checkpoint_metrics.get("biolink_opposites", False)) != biolink_opposites:
+        raise ValueError("inference Biolink opposite toggle does not match the training checkpoint")
+    opposite = biolink_opposite_relation_ids(root) if biolink_opposites else None
+    opposites_sha256 = checkpoint_metrics.get("biolink_opposites_sha256") if biolink_opposites else None
+    if biolink_opposites and opposites_sha256 != load_topology_config().config_sha256:
+        raise ValueError("inference Biolink opposite topology does not match the training checkpoint")
+    opposite_tensor = torch.from_numpy(opposite) if opposite is not None else None
     arrays = _arrays(root, manifest)
     entities = pq.read_table(root / "entities.parquet", columns=["id", "idx"])
     relations = pq.read_table(root / "relations.parquet", columns=["id", "idx"])
@@ -327,8 +357,12 @@ def infer_dataset(
     model.to(resolved_device)
     model.eval()
     encode_started = time.perf_counter()
-    descriptive = _encode(model, arrays, manifest.entities, resolved_device, "all", manifest.edge_type_count, excluded)
-    training = _encode(model, arrays, manifest.entities, resolved_device, "train", manifest.edge_type_count, excluded)
+    descriptive = _encode(
+        model, arrays, manifest.entities, resolved_device, "all", manifest.edge_type_count, excluded, opposite_tensor
+    )
+    training = _encode(
+        model, arrays, manifest.entities, resolved_device, "train", manifest.edge_type_count, excluded, opposite_tensor
+    )
     dimension = int(checkpoint["state"]["decoder.projection.weight"].shape[1])
     if descriptive.shape != (manifest.entities, dimension) or training.shape != (manifest.entities, dimension):
         raise ValueError("checkpoint dimension does not match exported z_node")
@@ -408,6 +442,12 @@ def infer_dataset(
         "remote_wall_seconds": time.perf_counter() - started,
         "cuda_peak_bytes": torch.cuda.max_memory_allocated(resolved_device) if resolved_device.type == "cuda" else 0,
     }
+    if opposite is not None:
+        stats.update(
+            biolink_opposites=True,
+            biolink_opposites_sha256=opposites_sha256,
+            mapped_opposite_relations=int((opposite >= 0).sum()),
+        )
     atomic_write_json(output / "inference-stats.json", stats)
     stats["checksums"] = {name: sha256_file(output / name) for name in CHECKSUMMED_INFERENCE_OUTPUTS}
     return stats

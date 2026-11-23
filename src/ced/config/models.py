@@ -6,6 +6,22 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+MAX_CPU_WORKERS = 80
+
+
+def duckdb_threads() -> int:
+    """Return the per-process DuckDB budget, defaulting to one for standalone/test use."""
+    raw = os.environ.get("CED_DUCKDB_THREADS")
+    if raw is None:
+        return 1
+    try:
+        threads = int(raw)
+    except ValueError:
+        raise ValueError("CED_DUCKDB_THREADS must be an integer") from None
+    if not 1 <= threads <= MAX_CPU_WORKERS:
+        raise ValueError(f"CED_DUCKDB_THREADS must be between 1 and {MAX_CPU_WORKERS}")
+    return threads
+
 
 class ConfigBase(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
@@ -195,7 +211,7 @@ class RuntimeConfig(ConfigBase):
     remote_project: Path
     artifact_root: Path = Path(".ced")
     fullmap: Path | None = None
-    cpu_workers: int = Field(default=4, ge=1, le=4)
+    cpu_workers: int = Field(default=MAX_CPU_WORKERS, ge=1, le=MAX_CPU_WORKERS)
     memory_limit: str = "16GB"
     disk_reserve_gb: float = Field(default=32, ge=0)
     download_connections: int = Field(default=8, ge=1, le=32)
@@ -235,6 +251,7 @@ class RuntimeConfig(ConfigBase):
         return dict.fromkeys(names, workers) | {
             "CED_REMOTE_WORKER": "1",
             "CED_CPU_WORKERS": workers,
+            "CED_DUCKDB_THREADS": workers,
             "CED_DOWNLOAD_JOBS": str(self.download_jobs),
             "PYTHONUTF8": "1",
         }

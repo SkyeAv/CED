@@ -145,8 +145,11 @@ def _observation_key(observation: Mapping[str, Any]) -> tuple[str, str, str, int
 def _validate_observations(
     fold_results: Mapping[str, Sequence[Mapping[str, Any]]],
 ) -> dict[TargetKind, list[dict[str, Any]]]:
+    methods = tuple(fold_results)
+    if not methods or "frequency" not in methods:
+        raise ValueError("grouped CV summaries require a frequency reference")
     by_method: dict[str, list[dict[str, Any]]] = {}
-    for method in BASELINE_METHODS:
+    for method in methods:
         results = fold_results.get(method)
         if results is None:
             raise ValueError(f"missing baseline results for {method}")
@@ -227,7 +230,7 @@ def _fold_summaries(
     return folds, candidates, status
 
 
-def summarize_baseline_cv(
+def summarize_grouped_cv(
     fold_results: Mapping[str, Sequence[Mapping[str, Any]]],
     *,
     group_sizes: Mapping[str, int],
@@ -235,9 +238,8 @@ def summarize_baseline_cv(
     bootstrap_iterations: int = 2000,
     bootstrap_seed: int = 20261120,
 ) -> dict[str, Any]:
-    """Aggregate aligned out-of-fold predictions without reading any test rows."""
-    if set(fold_results) != set(BASELINE_METHODS):
-        raise ValueError("exactly frequency, cooccurrence, nearest, and kernel results are required")
+    """Aggregate any aligned method set against its identical frequency observations."""
+    method_names = tuple(fold_results)
     grouped = _validate_observations(fold_results)
     methods: dict[str, Any] = {}
     frequency_floor: dict[str, Any] = {}
@@ -270,7 +272,7 @@ def summarize_baseline_cv(
                 "per_fold": reference_folds,
             }
         kind_methods: dict[str, Any] = {}
-        for method_index, method in enumerate(BASELINE_METHODS):
+        for method_index, method in enumerate(method_names):
             observations = [
                 observation
                 for observation in _method_observations(fold_results[method], kind)
@@ -354,6 +356,27 @@ def summarize_baseline_cv(
     }
 
 
+def summarize_baseline_cv(
+    fold_results: Mapping[str, Sequence[Mapping[str, Any]]],
+    *,
+    group_sizes: Mapping[str, int],
+    split_id: str | None = None,
+    bootstrap_iterations: int = 2000,
+    bootstrap_seed: int = 20261120,
+) -> dict[str, Any]:
+    """Preserve the original four-baseline contract over the generic summarizer."""
+    if set(fold_results) != set(BASELINE_METHODS):
+        raise ValueError("exactly frequency, cooccurrence, nearest, and kernel results are required")
+    ordered = {method: fold_results[method] for method in BASELINE_METHODS}
+    return summarize_grouped_cv(
+        ordered,
+        group_sizes=group_sizes,
+        split_id=split_id,
+        bootstrap_iterations=bootstrap_iterations,
+        bootstrap_seed=bootstrap_seed,
+    )
+
+
 def evaluate_baseline_cv(
     statements: Sequence[ClinicalStatement],
     candidates: Mapping[TargetKind, Sequence[str]],
@@ -361,6 +384,7 @@ def evaluate_baseline_cv(
     folds: Sequence[int],
     group_sizes: Mapping[str, int],
     split_id: str | None = None,
+    regularization: float = 1.0,
     bootstrap_iterations: int = 2000,
     bootstrap_seed: int = 20261120,
 ) -> dict[str, Any]:
@@ -378,6 +402,7 @@ def evaluate_baseline_cv(
                 split="cv",
                 fold=fold,
                 model_by_kind=dict.fromkeys(TARGET_KINDS, method),
+                regularization=regularization,
                 frequency_weight=1.0 if method == "cooccurrence" else 0.0,
                 group_sizes=group_sizes,
                 train_splits=("train", "train_only", "cv"),
@@ -402,4 +427,5 @@ __all__ = [
     "evaluate_baseline_cv",
     "paired_difference_ci",
     "summarize_baseline_cv",
+    "summarize_grouped_cv",
 ]

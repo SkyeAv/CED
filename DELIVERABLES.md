@@ -191,7 +191,7 @@ Follow current JPM author instructions, source licenses, ethics/privacy requirem
 
 Acceptance requires offline tests for weighting, missing/zero semantics, qualifier-aware family splits, target leakage, deterministic exports, cluster-label alignment, insufficient calibration support, candidate novelty, and explanation fidelity. Run `uv run --no-sync ced check` through the existing remote workflow before full analyses.
 
-All tests, checks, clustering, calibration, plots, and CPU work run on `wenceslaus` with at most four workers and matching thread caps. GPU training/inference runs on Modal. Full builds, preparation, paid GPU jobs, and paid OpenRouter calls require separate explicit approval. No new analysis CLI is claimed to exist yet.
+All tests, checks, clustering, calibration, plots, and CPU work run on `wenceslaus` with up to all 80 CPU workers and matching thread caps. GPU training/inference runs on Modal. Full builds, preparation, paid GPU jobs, and paid OpenRouter calls require separate explicit approval. No new analysis CLI is claimed to exist yet.
 
 ## 10. Research anchors and limitations
 

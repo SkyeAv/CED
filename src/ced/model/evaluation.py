@@ -3,16 +3,18 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pyarrow.parquet as pq
 import torch  # pyright: ignore[reportMissingImports]
 
 from ced.acquisition.base import atomic_write_json
+from ced.model.message_opposites import augment_biolink_opposites
 from ced.model.negatives import TypedPools, typed_pools
 from ced.model.schemas import TensorRef
 from ced.model.scoring import load_scoring_state
+from ced.model.topology import biolink_opposite_relation_ids, load_topology_config
 from ced.model.training import Device, RelationalAutoencoder, build_model, persisted_edge_type_count, resolve_device
 
 Ranking = Literal["exact", "sampled"]
@@ -45,21 +47,46 @@ def _build_positives(edge_index: torch.Tensor, relations: torch.Tensor) -> dict[
     return _group_pairs(pairs, np.concatenate((tails, heads)))
 
 
-def _full_messages(
-    edge_index: torch.Tensor, relations: torch.Tensor, splits: torch.Tensor, edge_types: torch.Tensor
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, int]:
+def _full_message_details(
+    edge_index: torch.Tensor,
+    relations: torch.Tensor,
+    splits: torch.Tensor,
+    edge_types: torch.Tensor,
+    opposite_relations: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, int]:
     train = torch.nonzero(splits == 0).flatten()
     if not train.numel():
         raise ValueError("evaluation requires at least one training statement for topology")
     train_relations = relations[train]
     train_types = edge_types[train]
-    key_count = int(train_types.max()) + 1
-    return (
-        torch.cat((edge_index[:, train], edge_index[[1, 0]][:, train]), dim=1),
-        torch.cat((train_relations, train_relations + int(relations.max()) + 1)),
-        torch.cat((train_types, train_types)),
-        key_count,
+    count = int(train_types.max()) + 1
+    if opposite_relations is None:
+        # Preserve the frozen evaluation contract: its generic reverse offset uses the global
+        # relation maximum, including relations that occur only in validation/test splits.
+        return (
+            torch.cat((edge_index[:, train], edge_index[[1, 0]][:, train]), dim=1),
+            torch.cat((train_relations, train_relations + int(relations.max()) + 1)),
+            torch.cat((train_types, train_types)),
+            torch.cat((train, train)),
+            count,
+        )
+    edges, message_relations, message_types, message_statements = augment_biolink_opposites(
+        edge_index[:, train], train_relations, train_types, train, opposite_relations
     )
+    return edges, message_relations, message_types, message_statements, count
+
+
+def _full_messages(
+    edge_index: torch.Tensor,
+    relations: torch.Tensor,
+    splits: torch.Tensor,
+    edge_types: torch.Tensor,
+    opposite_relations: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, int]:
+    edges, message_relations, message_types, _, count = _full_message_details(
+        edge_index, relations, splits, edge_types, opposite_relations
+    )
+    return edges, message_relations, message_types, count
 
 
 def filtered_rank(scores: torch.Tensor, target: int, filtered: set[int]) -> int:
@@ -155,6 +182,7 @@ def evaluate_dataset(
     ranking: Ranking = "exact",
     sampled_candidates: int = 1000,
     rank_export_path: Path | None = None,
+    biolink_opposites: bool = False,
 ) -> dict[str, object]:
     if split not in {"validation", "test"}:
         raise ValueError("evaluation split must be validation or test")
@@ -173,19 +201,31 @@ def evaluate_dataset(
     def tensor(name: str) -> torch.Tensor:
         return torch.from_numpy(arrays[name]).to(resolved)
 
+    checkpoint_payload: dict[str, Any] | None = None
+    if checkpoint is not None:
+        loaded_checkpoint: dict[str, Any] = torch.load(checkpoint, map_location="cpu", weights_only=True)
+        checkpoint_payload = loaded_checkpoint
+        checkpoint_metrics = loaded_checkpoint.get("metrics", {})
+        if bool(checkpoint_metrics.get("biolink_opposites", False)) != biolink_opposites:
+            raise ValueError("evaluation Biolink opposite toggle does not match the training checkpoint")
+        if (
+            biolink_opposites
+            and checkpoint_metrics.get("biolink_opposites_sha256") != load_topology_config().config_sha256
+        ):
+            raise ValueError("evaluation Biolink opposite topology does not match the training checkpoint")
+    opposite = biolink_opposite_relation_ids(root) if biolink_opposites else None
+    opposite_tensor = torch.from_numpy(opposite).to(resolved) if opposite is not None else None
     edge_type_count = persisted_edge_type_count(document, root, arrays=arrays)
     edge_index = torch.from_numpy(np.stack((arrays["head"], arrays["tail"]))).to(resolved)
     relations, splits, edge_types = tensor("relation_id"), tensor("split"), tensor("edge_type_id")
-    messages, message_relations, message_types, message_count = _full_messages(
-        edge_index, relations, splits, edge_types
+    messages, message_relations, message_types, message_statements, message_count = _full_message_details(
+        edge_index, relations, splits, edge_types, opposite_tensor
     )
     if message_count != edge_type_count:
         raise ValueError("edge type count differs between full evaluation messages and the manifest")
-    train_statements = torch.nonzero(splits == 0).flatten()
-    message_statements = torch.cat((train_statements, train_statements)).to(resolved)
     model = build_model(document, root, edge_type_count, seed).to(resolved)
-    if checkpoint is not None:
-        restored = torch.load(checkpoint, map_location="cpu", weights_only=True)["state"]
+    if checkpoint_payload is not None:
+        restored = checkpoint_payload["state"]
         load_scoring_state(model, restored)
         del restored
     model.eval()
@@ -279,6 +319,9 @@ def evaluate_dataset(
     }
     if ranking == "sampled":
         report["sampled_candidates"] = sampled_candidates
+    if biolink_opposites:
+        report["biolink_opposites"] = True
+        report["biolink_opposites_sha256"] = load_topology_config().config_sha256
     if rank_export_path is not None:
         # One row per evaluated statement, written as a typed sidecar instead of embedded in the
         # report. Positions index the dataset's statement order, the same order the derived

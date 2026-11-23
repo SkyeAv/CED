@@ -23,6 +23,7 @@ import numpy as np
 from safetensors import safe_open
 
 from ced.acquisition.base import sha256_file
+from ced.config.models import duckdb_threads
 from ced.model.clinical_census import PHENOTYPE, TREATMENT, predicate_registry
 from ced.model.clinical_groups import family_group_hash, load_clinical_group_index
 from ced.model.clinical_split import ClinicalSplitManifest, load_frozen_manifest, read_test_groups_guarded
@@ -746,6 +747,7 @@ def evaluate_masked_profiles(
     frequency_weight: float = 0.0,
     semantic_weight: float = 0.0,
     semantic_scores: Mapping[tuple[str, TargetKind, str], Mapping[str, float]] | None = None,
+    neural_scores: Mapping[tuple[str, TargetKind, str], Mapping[str, float]] | None = None,
     semantic_graph: Mapping[TargetKind, SemanticGraph] | None = None,
     propagation_weight: float = 0.0,
     model_by_kind: Mapping[TargetKind, str] | None = None,
@@ -767,8 +769,8 @@ def evaluate_masked_profiles(
     methods = dict.fromkeys(TARGET_KINDS, "nearest") | dict(model_by_kind or {})
     if set(methods) - set(TARGET_KINDS):
         raise ValueError("masked-profile method keys must be registered target kinds")
-    if set(methods.values()) - {"nearest", "cooccurrence", "kernel", "frequency"}:
-        raise ValueError("masked-profile methods must be nearest, cooccurrence, kernel, or frequency")
+    if set(methods.values()) - {"nearest", "cooccurrence", "kernel", "frequency", "neural"}:
+        raise ValueError("masked-profile methods must be nearest, cooccurrence, kernel, frequency, or neural")
     target_rows = [
         statement for statement in statements if statement.split == split and (fold is None or statement.fold == fold)
     ]
@@ -848,13 +850,22 @@ def evaluate_masked_profiles(
                 semantic_graph=(semantic_graph or {}).get(target.kind),
                 propagation_weight=propagation_weight,
             )
-        elif method in {"cooccurrence", "kernel"}:
+        elif method in {"cooccurrence", "kernel", "neural"}:
             if method == "cooccurrence":
                 assert cooccurrence is not None
                 scores = cooccurrence.scores(target, known)
-            else:
+            elif method == "kernel":
                 assert kernel is not None
                 scores = kernel.scores(target.kind, features)
+            else:
+                supplied = (neural_scores or {}).get((target.group_id, target.kind, target.object))
+                if supplied is None:
+                    raise ValueError(f"missing neural scores for {target.group_id} {target.kind} {target.object}")
+                if set(supplied) != set(candidates[target.kind]):
+                    raise ValueError("neural scores must cover the complete candidate universe")
+                if not all(math.isfinite(value) for value in supplied.values()):
+                    raise ValueError("neural scores must be finite")
+                scores = dict(supplied)
             scores = _with_frequency_prior(scores, frequencies[target.kind], frequency_weight, candidates[target.kind])
             propagated = (
                 semantic_graph[target.kind].propagate(scores)
@@ -1056,7 +1067,7 @@ def _load_clinical_statements(
     parameters: list[object] = []
     for group_id, split, fold in groups:
         parameters.extend((group_id, split, fold, family_group_hash(group_id)))
-    connection = duckdb.connect(config={"threads": "4", "memory_limit": "4GB"})
+    connection = duckdb.connect(config={"threads": str(duckdb_threads()), "memory_limit": "4GB"})
     try:
         rows = connection.execute(
             f"""SELECT mapping.group_id, mapping.split, s.subject, s.predicate, s.object, s.id,
@@ -1138,7 +1149,7 @@ def load_candidate_objects(
             raise ValueError("candidate snapshot id does not match the frozen split")
         if sha256_file(snapshot_root / "manifest.json") != expected_manifest_sha256:
             raise ValueError("candidate snapshot manifest checksum does not match the frozen split")
-    connection = duckdb.connect(config={"threads": "4", "memory_limit": "4GB"})
+    connection = duckdb.connect(config={"threads": str(duckdb_threads()), "memory_limit": "4GB"})
     predicates = sorted(TARGET_KIND_BY_PREDICATE)
     placeholders = ", ".join("?" for _ in predicates)
     try:
@@ -1171,7 +1182,7 @@ def load_semantic_vectors(dataset_root: Path, entity_ids: Collection[str]) -> di
     placeholders = ", ".join("?" for _ in identifiers)
     connection = duckdb.connect()
     try:
-        connection.execute("SET threads=4")
+        connection.execute(f"SET threads={duckdb_threads()}")
         entity_rows = connection.execute(
             f"SELECT id, idx FROM read_parquet('{_sql_path(dataset_root)}/entities.parquet') WHERE id IN ({placeholders})",
             identifiers,

@@ -238,6 +238,7 @@ TRAINING_PROGRESS_SCHEMA = pa.schema(
 
 
 def _training_identity(plan: TransferPlan, seed: int, overrides: Mapping[str, Any]) -> str:
+    from ced.model.topology import load_topology_config
     from ced.model.training import DEFAULT_LEARNING_RATE, config_hash
 
     document = json.loads((plan.root / "manifest.json").read_text())
@@ -247,6 +248,9 @@ def _training_identity(plan: TransferPlan, seed: int, overrides: Mapping[str, An
         seed=seed,
         auxiliary_weight=float(overrides.get("auxiliary_weight", 0.1)),
         attribute_weight=float(overrides.get("attribute_weight", 0.1)),
+        biolink_opposites_sha256=(
+            load_topology_config().config_sha256 if overrides.get("biolink_opposites", False) else None
+        ),
     )
 
 

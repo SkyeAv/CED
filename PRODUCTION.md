@@ -130,8 +130,8 @@ excludes only the `local-gpu` extra.
 - Canonical node merging now orders mapping status deterministically. Previously
   tied native IDs could alternate between `fullmap` and `source_native` across
   builds. The canonical adapter version was increased to invalidate earlier snapshot identities.
-- Run CPU work on wenceslaus with all worker/thread limits set to at most four
-  and `PYTHONUTF8=1`. The host's legacy locale otherwise corrupts UTF-8 YAML
+- Run CPU work on wenceslaus with up to all 80 CPU workers and matching
+  process/thread limits, and `PYTHONUTF8=1`. The host's legacy locale otherwise corrupts UTF-8 YAML
   reads in dependencies. Long jobs run in tmux; use detached `new-session -d`
   plus a blocking `wait-for`, an exit file, and a hard orchestration timeout.
 - A first clinical build accidentally reached the default HF create-repository

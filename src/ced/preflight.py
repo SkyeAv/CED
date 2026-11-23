@@ -6,6 +6,7 @@ import socket
 from pathlib import Path
 
 from ced.config import RuntimeConfig, is_remote_worker
+from ced.config.models import MAX_CPU_WORKERS
 
 
 def require_cpu_worker(config: RuntimeConfig) -> None:
@@ -14,8 +15,8 @@ def require_cpu_worker(config: RuntimeConfig) -> None:
         raise RuntimeError(
             "CPU stages must run on wenceslaus through the ced remote worker; local execution is forbidden"
         )
-    if config.cpu_workers > 4:
-        raise RuntimeError("wenceslaus CPU workers may not exceed four")
+    if config.cpu_workers > MAX_CPU_WORKERS:
+        raise RuntimeError(f"wenceslaus CPU workers may not exceed {MAX_CPU_WORKERS}")
 
 
 def modal_credential_source() -> str | None:

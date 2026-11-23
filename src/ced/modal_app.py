@@ -189,6 +189,7 @@ def create_app(
             max_batches=payload["max_batches"],
             auxiliary_weight=payload.get("auxiliary_weight", 0.1),
             attribute_weight=payload.get("attribute_weight", 0.1),
+            biolink_opposites=payload.get("biolink_opposites", False),
         )
         checkpoint = Path(payload["checkpoint_path"])
         validate_checkpoint(checkpoint.parent, payload["config_sha256"], metrics)
@@ -220,6 +221,7 @@ def create_app(
             # Per-statement ranks return as a sidecar table so clinical-group, per-family and
             # family-size-weighted summaries stay CPU recomputations instead of extra paid runs.
             rank_export_path=output / STATEMENT_RANKS_NAME,
+            biolink_opposites=payload.get("biolink_opposites", False),
         )
         atomic_write_json(output / "metrics.json", report)
         volume.commit()
@@ -241,6 +243,7 @@ def create_app(
             device=payload.get("device", "cuda"),
             batch_size=payload.get("batch_size", 4096),
             text_store=payload.get("text_store", "host_fp32"),
+            biolink_opposites=payload.get("biolink_opposites", False),
         )
         volume.commit()
         return report

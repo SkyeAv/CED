@@ -36,4 +36,18 @@ def test_background_options_are_registered_and_resume_must_match(tmp_path: Path)
     with pytest.raises(ValueError, match="different background-graph options"):
         _register_background_options(tmp_path, path, selected, True)
     with pytest.raises(ValueError, match="different background-graph options"):
+        _register_background_options(tmp_path, path, selected, False, biolink_opposites=True)
+    with pytest.raises(ValueError, match="different background-graph options"):
         _register_background_options(tmp_path, None, None, False)
+
+
+def test_biolink_opposites_are_registered_and_cannot_be_disabled_on_resume(tmp_path: Path) -> None:
+    atomic_write_json(tmp_path / "run-config.json", {"dataset": "dataset", "mode": "train"})
+    _register_background_options(tmp_path, None, None, True, biolink_opposites=True)
+    config = json.loads((tmp_path / "run-config.json").read_text())
+    assert config["biolink_opposites"] is True
+    assert config["background_options_registered"] is True
+
+    _register_background_options(tmp_path, None, None, True, biolink_opposites=True)
+    with pytest.raises(ValueError, match="different background-graph options"):
+        _register_background_options(tmp_path, None, None, True, biolink_opposites=False)
