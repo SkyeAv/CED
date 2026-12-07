@@ -1,0 +1,35 @@
+schema_version: 1
+preregistration_id: us018-pruning-v1
+preregistration_note: >-
+  Derived non-test clinical-context views only. Rankable target rows and target identities are
+  protected; exact duplicate collapse never merges rows with different quantitative or provenance
+  evidence. Background hub degrees exclude every clinical-group statement. Every distinct changed
+  view reruns the unchanged us017-context-v2 grouped-CV grid. Adoption requires a paired Hits@10
+  CI above the unpruned frozen method, no MRR reduction greater than 0.02, and no other-kind
+  Hits@10 reduction greater than 0.02. Ties retain the unpruned configuration.
+selection_mode: grouped_kfold_cv
+primary_metric: hits@10
+secondary_metric: mrr
+cv_folds: 5
+bootstrap_iterations: 2000
+bootstrap_seed: 20261120
+mrr_tolerance: 0.02
+other_kind_hits10_tolerance: 0.02
+frozen_selection_sha256: 88e0785ed3d34d8f835a0156039d4bff94ea117b231fc02e7818659a2c16abd7
+frozen_evidence_sha256: 4e99072f2361d1ec4c5c8a68665503e0bbb8ca7d77c47c46f5ee6a1463e57b8f
+neural_grid_sha256: 1afb9ab9bf5c2b746188e0cb95d3324f0e666795b4dd4e542abbbe85d3316bf4
+views:
+  - name: duplicate-collapse
+    rule: duplicate_collapse
+  - name: hub-degree-1000
+    rule: hub_exclusion
+    minimum_background_degree: 1000
+  - name: source-case-report-membership
+    rule: source_scoped_exclusion
+    attribute: ced_source_config
+    path_patterns:
+      - "*/case-reports/*/clinical-manifestation-x.yaml"
+  - name: nonclinical-membership
+    rule: nonclinical_exclusion
+    predicates:
+      - biolink:affects
