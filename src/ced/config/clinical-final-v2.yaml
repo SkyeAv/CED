@@ -1,0 +1,18 @@
+schema_version: 1
+preregistration_id: us019-final-v2
+protocol: masked_profile_v2
+selection_sha256: 88e0785ed3d34d8f835a0156039d4bff94ea117b231fc02e7818659a2c16abd7
+control_evidence_sha256: 4e99072f2361d1ec4c5c8a68665503e0bbb8ca7d77c47c46f5ee6a1463e57b8f
+split_manifest_sha256: 8c0ed1a7dabfa126db4485231e0f26fdb073513b14a9487c0797703c48284134
+pruning_report_sha256: b73f76dd2e8d7c914f60e7ef50d9e7b8c8b31342258f4a6eeade6b740d9f71a8
+transfer_report_sha256: 6aa5475c86b49fe26b22409acdb12aedae67faaf3a2024efac29513be49e7171
+candidate_graph_report_sha256: 24def6c24501029436f43b647aafe05b15b2975225733ae55a845919a359a68d
+folds: [0, 1, 2, 3, 4]
+cv_target_count: 768
+non_test_statement_rows: 1069
+regularization: 1.0
+fraction_neighbors: 1
+bootstrap_iterations: 12000
+bootstrap_seed: 20261208
+confidence: 0.95
+approval_scope: explicit_user_approval_for_exactly_one_final_test
