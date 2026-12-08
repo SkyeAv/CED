@@ -30,6 +30,7 @@ from ced.model.clinical_split import ClinicalSplitManifest, load_frozen_manifest
 
 PHENOTYPE_PREDICATE = PHENOTYPE
 type TargetKind = Literal["phenotype", "mutation", "treatment", "location"]
+type ProfileScores = Mapping[tuple[str, TargetKind, str], Mapping[str, float]]
 TARGET_KINDS: tuple[TargetKind, ...] = ("mutation", "phenotype", "treatment", "location")
 # Rankable group-target kinds come from the census predicate registry, never a local table.
 REGISTRY = predicate_registry()
@@ -91,6 +92,7 @@ class _RankedTarget:
     rank: int
     frequency_rank: int
     feature_count: int
+    tie_block_size: int | None = None
 
 
 ABSENCE_PREDICATES = frozenset(
@@ -715,6 +717,20 @@ def _frequency_rank(
     return filtered.index(target.object) + 1
 
 
+def _rank_exact_ties(
+    target: ProfileTarget,
+    candidates: Sequence[str],
+    known: frozenset[str],
+    primary: Mapping[str, float],
+    frequencies: Counter[str],
+    ties: Mapping[str, float],
+) -> tuple[int, int]:
+    prefix = {value: (-primary.get(value, 0.0), -frequencies[value]) for value in candidates}
+    eligible = [value for value in candidates if value == target.object or value not in known]
+    ordered = sorted(eligible, key=lambda value: (*prefix[value], -ties[value], value))
+    return ordered.index(target.object) + 1, sum(prefix[value] == prefix[target.object] for value in eligible)
+
+
 def frequency_rank(
     target: ProfileTarget, train: Sequence[ClinicalStatement], candidates: Sequence[str], known: frozenset[str]
 ) -> int:
@@ -748,6 +764,7 @@ def evaluate_masked_profiles(
     semantic_weight: float = 0.0,
     semantic_scores: Mapping[tuple[str, TargetKind, str], Mapping[str, float]] | None = None,
     neural_scores: Mapping[tuple[str, TargetKind, str], Mapping[str, float]] | None = None,
+    tie_break_scores: ProfileScores | None = None,
     semantic_graph: Mapping[TargetKind, SemanticGraph] | None = None,
     propagation_weight: float = 0.0,
     model_by_kind: Mapping[TargetKind, str] | None = None,
@@ -777,6 +794,11 @@ def evaluate_masked_profiles(
     targets = build_targets(target_rows)
     if not targets:
         raise ValueError(f"no masked-profile targets in {split}")
+    if tie_break_scores is not None:
+        if any(methods[target.kind] not in {"frequency", "cooccurrence"} for target in targets):
+            raise ValueError("tie-break scores require frequency or cooccurrence primary methods")
+        if semantic_weight or propagation_weight:
+            raise ValueError("tie-break ranking cannot combine semantic or propagation weights")
     propagation_kinds: set[TargetKind] = {target.kind for target in targets if methods[target.kind] != "frequency"}
     evaluated_kinds: set[TargetKind] = {target.kind for target in targets}
     for kind in evaluated_kinds:
@@ -835,8 +857,29 @@ def evaluate_masked_profiles(
             semantic = (semantic_scores or {}).get((target.group_id, target.kind, target.object))
             if semantic is None:
                 raise ValueError(f"missing semantic scores for {target.group_id} {target.kind} {target.object}")
-        baseline = _frequency_rank(target, frequencies[target.kind], candidates[target.kind], known)
-        if not frequencies[target.kind]:
+        values = candidates[target.kind]
+        counts = frequencies[target.kind]
+        baseline = _frequency_rank(target, counts, values, known)
+        tie_block_size = None
+        if tie_break_scores is not None:
+            ties = tie_break_scores.get((target.group_id, target.kind, target.object))
+            if ties is None:
+                raise ValueError(f"missing tie-break scores for {target.group_id} {target.kind} {target.object}")
+            if set(ties) != set(values):
+                raise ValueError("tie-break scores must cover the complete candidate universe")
+            if not all(math.isfinite(value) for value in ties.values()):
+                raise ValueError("tie-break scores must be finite")
+            if not counts:
+                rank = baseline
+            else:
+                primary: Mapping[str, float] = {}
+                if method == "cooccurrence":
+                    assert cooccurrence is not None
+                    primary = _with_frequency_prior(
+                        cooccurrence.scores(target, known), counts, frequency_weight, values
+                    )
+                rank, tie_block_size = _rank_exact_ties(target, values, known, primary, counts, ties)
+        elif not counts:
             rank = baseline
         elif method == "nearest":
             assert ranker is not None
@@ -891,7 +934,7 @@ def evaluate_masked_profiles(
             rank = filtered.index(target.object) + 1
         else:
             rank = baseline
-        rows[target.kind].append(_RankedTarget(target, rank, baseline, len(features)))
+        rows[target.kind].append(_RankedTarget(target, rank, baseline, len(features), tie_block_size))
 
     metrics: dict[str, object] = {}
     detailed: list[dict[str, object]] = []
@@ -916,6 +959,7 @@ def evaluate_masked_profiles(
                     "fold": target.fold,
                     "seen_in_reference": target.object in reference_objects[kind],
                     "candidate_in_universe": target.object in candidates[kind],
+                    **({"tie_block_size": row.tie_block_size} if row.tie_block_size is not None else {}),
                 }
             )
         group_metrics = {group: _summary(ranks) for group, ranks in sorted(grouped.items())}

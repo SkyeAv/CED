@@ -1,0 +1,16 @@
+schema_version: 1
+preregistration_id: us020-text-transfer-v1
+selection_mode: grouped_kfold_cv
+control_selection_sha256: 88e0785ed3d34d8f835a0156039d4bff94ea117b231fc02e7818659a2c16abd7
+control_evidence_sha256: 4e99072f2361d1ec4c5c8a68665503e0bbb8ca7d77c47c46f5ee6a1463e57b8f
+pruning_report_sha256: b73f76dd2e8d7c914f60e7ef50d9e7b8c8b31342258f4a6eeade6b740d9f71a8
+split_manifest_sha256: 8c0ed1a7dabfa126db4485231e0f26fdb073513b14a9487c0797703c48284134
+text_index_sha256: 8277eb5c926fd140b3121ac7b00ef96dabbc2b37e3611e397a7fbcb3959be82e
+text_widths: [768, 96]
+projection_seed: 20261120
+folds: [0, 1, 2, 3, 4]
+affinity_floor: 0.1
+bootstrap_iterations: 12000
+bootstrap_seed: 20261208
+alpha: 0.05
+mrr_tolerance: 0.02

@@ -48,10 +48,13 @@ def cluster_bootstrap_ci(
     *,
     iterations: int = 2000,
     seed: int = 20261120,
+    confidence: float = 0.95,
 ) -> dict[str, float]:
-    """Percentile 95% CI for a pooled mean with whole-group resampling."""
+    """Percentile interval for a pooled mean with whole-group resampling."""
     if iterations < 1:
         raise ValueError("bootstrap iterations must be positive")
+    if not 0 < confidence < 1:
+        raise ValueError("bootstrap confidence must be between zero and one")
     if not values or len(values) != len(clusters):
         raise ValueError("bootstrap values and clusters must be nonempty and aligned")
     array = np.asarray(values, dtype=np.float64)
@@ -67,7 +70,8 @@ def cluster_bootstrap_ci(
     rng = np.random.default_rng(seed)
     draws = rng.integers(0, len(names), size=(iterations, len(names)))
     estimates = sums[draws].sum(axis=1) / counts[draws].sum(axis=1)
-    lower, upper = np.percentile(estimates, [2.5, 97.5])
+    tail = round(50 * (1 - confidence), 12)
+    lower, upper = np.percentile(estimates, [tail, 100 - tail])
     return {"lower": float(lower), "upper": float(upper)}
 
 
@@ -77,12 +81,13 @@ def paired_difference_ci(
     *,
     iterations: int = 2000,
     seed: int = 20261120,
+    confidence: float = 0.95,
 ) -> dict[str, object]:
     """Paired mean difference and directional claims from its cluster CI."""
     if not differences:
         raise ValueError("paired differences must be nonempty")
     difference = float(np.mean(np.asarray(differences, dtype=np.float64)))
-    interval = cluster_bootstrap_ci(differences, clusters, iterations=iterations, seed=seed)
+    interval = cluster_bootstrap_ci(differences, clusters, iterations=iterations, seed=seed, confidence=confidence)
     lower, upper = interval["lower"], interval["upper"]
     return {
         "difference": difference,
