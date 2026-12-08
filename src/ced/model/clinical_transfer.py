@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 import numpy as np
 
@@ -60,6 +60,20 @@ def profile_transfer_scores(
     affinity_floor: float = 0.1,
 ) -> ProfileScores:
     """Transfer weighted train-profile affinity to all candidates, not only observed labels."""
+    return profile_similarity_scores(
+        statements, candidates, lambda _kind, ids: _cosines(ids, vectors), fold=fold, affinity_floor=affinity_floor
+    )
+
+
+def profile_similarity_scores(
+    statements: Sequence[ClinicalStatement],
+    candidates: Mapping[TargetKind, Sequence[str]],
+    similarity: Callable[[TargetKind, Sequence[str]], np.ndarray],
+    *,
+    fold: int,
+    affinity_floor: float = 0.1,
+) -> ProfileScores:
+    """Transfer one nonnegative candidate similarity matrix per kind through fold-local profiles."""
     if not 0 <= affinity_floor <= 1:
         raise ValueError("transfer affinity floor must be between zero and one")
     _check_fold(statements, fold)
@@ -86,7 +100,9 @@ def profile_transfer_scores(
             continue
         ids = tuple(candidates.get(kind, ()))
         positions = {value: index for index, value in enumerate(ids)}
-        similarities = _cosines(ids, vectors)
+        similarities = similarity(kind, ids)
+        if similarities.shape != (len(ids), len(ids)) or not np.all((similarities >= 0) & (similarities <= 1)):
+            raise ValueError(f"transfer similarities for {kind} must be square and in [0, 1]")
         references = kind_indices[kind]
         for target in (*(train_targets[index] for index in references), *(queries[index] for index in query_indices)):
             if target.object not in positions:

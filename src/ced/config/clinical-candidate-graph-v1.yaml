@@ -1,0 +1,19 @@
+schema_version: 1
+preregistration_id: us021-candidate-graph-v1
+selection_mode: grouped_kfold_cv
+control_selection_sha256: 88e0785ed3d34d8f835a0156039d4bff94ea117b231fc02e7818659a2c16abd7
+control_evidence_sha256: 4e99072f2361d1ec4c5c8a68665503e0bbb8ca7d77c47c46f5ee6a1463e57b8f
+transfer_report_sha256: 6aa5475c86b49fe26b22409acdb12aedae67faaf3a2024efac29513be49e7171
+split_manifest_sha256: 8c0ed1a7dabfa126db4485231e0f26fdb073513b14a9487c0797703c48284134
+clinical_exclusion_sha256: fab925ba7518eb4c3ff62815277f5c0d7f0c4788a5c76bba5b4c50c46898686b
+folds: [0, 1, 2, 3, 4]
+denied_sources: [ced, clinical-trials]
+denied_resources: [infores:ced, infores:clinicaltrials-kp]
+denied_endpoints: [DOID:4997, MONDO:0007542, OMIM:131300, ORPHANET:1328]
+min_support: 2
+affinity_floor: 0.1
+count_cap: 16
+bootstrap_iterations: 12000
+bootstrap_seed: 20261208
+alpha: 0.05
+mrr_tolerance: 0.02
