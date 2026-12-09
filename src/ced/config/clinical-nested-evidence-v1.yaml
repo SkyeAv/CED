@@ -1,0 +1,25 @@
+schema_version: 1
+query_graph_config_sha256: 58658a68a457891d0b235bd774fa8352bab35b795dcaf716ca26e8e89181834e
+candidate_catalog_sha256: 1298b87de4ba25ab2dd2abd77f565eea10b46e6c741cc2899d1d4132a35c7ab6
+amalgam_relations:
+  - related-to
+  - subclass-of
+  - part-of
+  - occurs-in
+  - has-characteristic
+  - disease-location
+  - disease-feature
+  - disease-cause
+  - disease-effect
+  - predisposes-toward
+snapshot_predicates:
+  - biolink:associated_with
+  - biolink:condition_associated_with_gene
+  - biolink:gene_associated_with_condition
+  - biolink:has_phenotype
+  - biolink:has_sequence_variant
+  - biolink:has_missense_variant
+  - biolink:located_in
+  - biolink:part_of
+  - biolink:subclass_of
+candidate_fanout: 8

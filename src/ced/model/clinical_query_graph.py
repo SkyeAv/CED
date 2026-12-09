@@ -37,6 +37,16 @@ type TargetedTriple = tuple[str, str, str, str]
 TREATMENT_PREDICATES = frozenset(
     {"biolink:applied_to_treat", "biolink:treats", "biolink:treated_by", "biolink:contraindicated_in"}
 )
+_BACKGROUND_BLOCKED_CATEGORIES = (
+    "biolink:Drug",
+    "biolink:SmallMolecule",
+    "biolink:ChemicalEntity",
+    "biolink:ChemicalMixture",
+    "biolink:Treatment",
+    "biolink:Pathway",
+)
+FOCUS_BLOCKED_PREDICATES = TREATMENT_PREDICATES | {"AMALGAM:treated-by", "AMALGAM:responds-to", "AMALGAM:avoided"}
+FOCUS_BLOCKED_PREFIXES = r"^(CHEBI|CHEMBL[.]COMPOUND|DRUGBANK|GO|GTOPDB|KEGG[.]PATHWAY|PUBCHEM[.]COMPOUND|REACT|UNII):"
 _EVENT_CASE_COUNT = re.compile(r"(?:^|; )number_of_cases=([0-9]+(?:\.[0-9]+)?)(?:;|$)")
 
 
@@ -177,6 +187,7 @@ def _materialize_background(
     treatment_ids: Collection[str],
     mutation_ids: Collection[str],
     curated_exon_table: str | None,
+    focus: bool,
 ) -> tuple[int, int, int]:
     db.read_parquet(str(statements)).create_view("snapshot_edges")
     db.execute(
@@ -247,6 +258,23 @@ def _materialize_background(
             WHERE s.KIND='entity' AND o.KIND='entity' AND s.KEY NOT LIKE 'CED:%' AND o.KEY NOT LIKE 'CED:%'""",
             [predicate],
         )
+    if focus:
+        if snapshot_nodes is not None:
+            db.execute(
+                """INSERT INTO denied SELECT id FROM snapshot_nodes
+                WHERE list_has_any(categories, ?) AND id NOT IN (SELECT id FROM denied)""",
+                [list(_BACKGROUND_BLOCKED_CATEGORIES)],
+            )
+        db.execute(
+            """DELETE FROM source_edges WHERE predicate IN (SELECT unnest(?))
+            OR subject IN (SELECT id FROM treatments) OR object IN (SELECT id FROM treatments)
+            OR regexp_matches(subject, ?) OR regexp_matches(object, ?)""",
+            [
+                sorted(FOCUS_BLOCKED_PREDICATES),
+                FOCUS_BLOCKED_PREFIXES,
+                FOCUS_BLOCKED_PREFIXES,
+            ],
+        )
     db.execute(
         f"""CREATE TEMP TABLE eligible AS SELECT DISTINCT * FROM source_edges
         WHERE subject<>object AND subject NOT IN (SELECT id FROM denied) AND object NOT IN (SELECT id FROM denied)
@@ -305,6 +333,29 @@ def _select_paths(
     )
 
 
+def _candidate_leaves(db: duckdb.DuckDBPyConnection, *, fanout: int, degree_cap: int) -> tuple[TargetedTriple, ...]:
+    """Retain bounded existing Amalgam incidence at low-degree, non-seed leaves."""
+    return tuple(
+        db.execute(
+            """WITH candidates AS (
+              SELECT DISTINCT subject,predicate,object,source_id,seed,neighbor FROM incident
+              WHERE source_id='amalgam' AND seed IN (SELECT id FROM targets)
+                AND neighbor NOT IN (SELECT id FROM seeds)
+                AND neighbor NOT IN (SELECT neighbor FROM connectors)
+            ), endpoints AS (SELECT DISTINCT neighbor FROM candidates), degree AS (
+              SELECT subject AS neighbor, count(*) AS n FROM eligible JOIN endpoints ON subject=neighbor GROUP BY subject
+              UNION ALL
+              SELECT object AS neighbor, count(*) AS n FROM eligible JOIN endpoints ON object=neighbor GROUP BY object
+            ), bounded AS (SELECT neighbor, sum(n) AS n FROM degree GROUP BY neighbor HAVING sum(n)<=?)
+            SELECT DISTINCT subject,predicate,object,source_id FROM (
+              SELECT c.* FROM candidates c JOIN bounded USING(neighbor)
+              QUALIFY row_number() OVER (PARTITION BY seed ORDER BY n, predicate, neighbor, subject, object)<=?
+            ) ORDER BY 1,2,3,4""",
+            [degree_cap, fanout],
+        ).fetchall()
+    )
+
+
 def adjacency(triples: Sequence[TargetedTriple]) -> dict[str, set[str]]:
     neighbors: dict[str, set[str]] = defaultdict(set)
     for subject, _, object_id, _ in triples:
@@ -339,8 +390,11 @@ def build_targeted_graphs(
     max_intermediate_degree: int,
     max_triples: int,
     memory_limit: str = "8GB",
+    focus_fanout: int | None = None,
 ) -> dict[int, tuple[TargetedGraph, TargetedGraph]]:
-    """Return matched (Amalgam + intrinsic annotations, augmented) structural views per fold."""
+    """Return legacy source views, or matched treatment-free base/expanded nested views."""
+    if focus_fanout is not None and focus_fanout < 1:
+        raise ValueError("focused candidate fanout must be positive")
     if not folds or not denied_sources or not denied_endpoints or min(max_intermediate_degree, max_triples) < 1:
         raise ValueError("targeted graph requires explicit exclusions, folds, and positive bounds")
     if any(set(seeds.identifiers) & set(denied_endpoints) for seeds in folds.values()):
@@ -365,11 +419,18 @@ def build_targeted_graphs(
             treatment_ids=treatment_ids,
             mutation_ids=mutation_ids,
             curated_exon_table=curated_exon_table,
+            focus=focus_fanout is not None,
         )
         for fold, seeds in sorted(folds.items()):
             views: list[TargetedGraph] = []
-            for include in (False, True):
-                triples = _select_paths(db, seeds, include_snapshot=include, degree_cap=max_intermediate_degree)
+            for expand in (False, True):
+                include = expand or focus_fanout is not None
+                leaves: tuple[TargetedTriple, ...] = ()
+                if expand and focus_fanout is not None:
+                    leaves = _candidate_leaves(db, fanout=focus_fanout, degree_cap=max_intermediate_degree)
+                    triples = leaves
+                else:
+                    triples = _select_paths(db, seeds, include_snapshot=include, degree_cap=max_intermediate_degree)
                 if views:
                     triples = tuple(sorted(set(triples) | set(views[0].triples)))
                 if len(triples) > max_triples:
@@ -385,6 +446,7 @@ def build_targeted_graphs(
                             "source_counts": dict(Counter(e[3] for e in triples)),
                             "directed_source_triples": len(triples),
                             "snapshot_eligible": include,
+                            **({"candidate_leaf_additions": len(leaves)} if focus_fanout is not None else {}),
                         },
                     )
                 )

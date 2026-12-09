@@ -98,7 +98,13 @@ class Inputs:
         )
 
 
-def load_inputs(production: Path, artifacts: Path, config: dict[str, Any]) -> Inputs:
+def load_inputs(
+    production: Path,
+    artifacts: Path,
+    config: dict[str, Any],
+    *,
+    frozen_candidates: dict[TargetKind, tuple[str, ...]] | None = None,
+) -> Inputs:
     paths = {key: production / name for key, name in INPUTS.items()}
     if config["schema_version"] != 1 or set(config["inputs_sha256"]) != set(paths):
         raise ValueError("invalid query-graph input registration")
@@ -130,13 +136,14 @@ def load_inputs(production: Path, artifacts: Path, config: dict[str, Any]) -> In
     )
     if len(rows) != selection["non_test_statement_rows"] or any(row.split not in {"cv", "train_only"} for row in rows):
         raise ValueError("non-test clinical inputs differ from frozen selection")
-    # Freeze the typed catalog exactly as US-017 did. This helper projects distinct candidate IDs
-    # only; no held-out group relationships or statement features are used to build the catalog.
-    candidates = load_candidate_objects(
-        snapshot,
-        expected_snapshot_id=manifest.snapshot_id,
-        expected_manifest_sha256=manifest.snapshot_manifest_sha256,
-    )
+    # New experiments pass the checksum-bound existing catalog rather than querying candidate IDs again.
+    candidates = frozen_candidates
+    if candidates is None:
+        candidates = load_candidate_objects(
+            snapshot,
+            expected_snapshot_id=manifest.snapshot_id,
+            expected_manifest_sha256=manifest.snapshot_manifest_sha256,
+        )
     controls = {}
     groups = clinical_group_sizes(rows)
     baseline = evidence["baseline_fold_results"]["1.0"]
