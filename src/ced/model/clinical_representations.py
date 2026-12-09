@@ -144,8 +144,9 @@ def load_text_representation(
     *,
     width: int = 32,
     seed: int = 20261120,
+    missing_policy: Literal["error", "zero"] = "error",
 ) -> RepresentationVectors:
-    """Load the candidate-only pinned text store and verify both index and tensor checksums."""
+    """Load the candidate-only pinned text store with an explicit missing-node policy."""
     document = json.loads(index_path.read_text(encoding="utf-8"))
     if document.get("protocol") != "clinical_candidate_text_representation_v1":
         raise ValueError("unsupported clinical text representation protocol")
@@ -176,6 +177,7 @@ def load_text_representation(
             "model": str(document["model"]),
             "revision": str(document["revision"]),
         },
+        missing_policy=missing_policy,
     )
 
 

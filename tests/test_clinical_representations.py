@@ -48,6 +48,9 @@ def test_text_representation_checksums_and_entity_alignment(tmp_path: Path) -> N
     np.testing.assert_allclose(result.require(["HP:B"])[0], [0.0, 1.0])
     with pytest.raises(ValueError, match="missing 1"):
         load_text_representation(path, ["HP:missing"], width=2)
+    zero = load_text_representation(path, ["HP:missing", "HP:A"], width=2, missing_policy="zero")
+    np.testing.assert_array_equal(zero.values["HP:missing"], np.zeros(2, dtype=np.float32))
+    assert zero.metadata["missing_policy"] == "zero"
     (tmp_path / "vectors.safetensors").write_bytes((tmp_path / "vectors.safetensors").read_bytes() + b"bad")
     with pytest.raises(ValueError, match="checksum"):
         load_text_representation(path, ["HP:A"], width=2)

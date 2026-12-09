@@ -1,0 +1,63 @@
+schema_version: 1
+inputs_sha256:
+  selection: 88e0785ed3d34d8f835a0156039d4bff94ea117b231fc02e7818659a2c16abd7
+  evidence: 4e99072f2361d1ec4c5c8a68665503e0bbb8ca7d77c47c46f5ee6a1463e57b8f
+  manifest: 8c0ed1a7dabfa126db4485231e0f26fdb073513b14a9487c0797703c48284134
+  sentinel: b0b1bd5c7a54a66fea89b22a18fb9d0667ce99d6fcf255280b2271f5a2430ff9
+  exclusion: fab925ba7518eb4c3ff62815277f5c0d7f0c4788a5c76bba5b4c50c46898686b
+  text: 8277eb5c926fd140b3121ac7b00ef96dabbc2b37e3611e397a7fbcb3959be82e
+  previous_graph: b0bf55b16d5fa957aef4a85f3a544175c3d6d15af51d89a4f46b6d5d6e075314
+amalgam_manifest_sha256: 213d5340024d3f69f9d9b17622447d4158e916fef6d77707d48043cf69c2ac69
+amalgam_relations:
+  - related-to
+  - subclass-of
+  - part-of
+  - occurs-in
+  - has-characteristic
+  - disease-location
+  - disease-feature
+  - disease-cause
+  - disease-effect
+  - predisposes-toward
+  - treated-by
+snapshot_predicates:
+  - biolink:associated_with
+  - biolink:condition_associated_with_gene
+  - biolink:gene_associated_with_condition
+  - biolink:genetic_association
+  - biolink:has_phenotype
+  - biolink:has_sequence_variant
+  - biolink:has_missense_variant
+  - biolink:located_in
+  - biolink:part_of
+  - biolink:subclass_of
+  - biolink:affects
+  - biolink:interacts_with
+  - biolink:applied_to_treat
+  - biolink:treats
+  - biolink:treated_by
+curated_exon_table: src/ced/graphs/tables/families/mutation-overview.yaml
+denied_sources: [ced, clinical-trials]
+denied_resources: [infores:ced, infores:clinicaltrials-kp]
+denied_endpoints: [DOID:4997, MONDO:0007542, OMIM:131300, ORPHANET:1328]
+max_intermediate_degree: 64
+max_triples: 20000
+memory_limit: 16GB
+torch_threads: 8
+# Choose one background for all folds using topology only, before fitting any model.
+min_new_unseen_links: 3
+min_new_unseen_groups: 3
+hidden_width: 64
+relation_bases: 4
+dropout: 0.1
+treatment_dropout: 0.1
+learning_rate: 0.003
+weight_decay: 0.0001
+frequency_weight: 1.0
+epochs: 300
+seeds: [20261120, 20261121]
+bootstrap_iterations: 12000
+bootstrap_seed: 20261209
+alpha: 0.05
+min_unseen_groups_for_adoption: 8
+max_overall_hits10_loss: 0.02
