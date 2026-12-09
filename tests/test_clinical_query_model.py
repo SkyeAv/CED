@@ -7,11 +7,12 @@ import numpy as np
 import pytest
 import torch
 
-from ced.model.clinical_profile import ClinicalStatement, ProfileTarget, TargetKind
+from ced.model.clinical_profile import ClinicalStatement, ProfileTarget, TargetKind, build_targets, reference_rows
 from ced.model.clinical_query_graph import EventNormalizer, TargetedGraph, build_statement_events
 from ced.model.clinical_query_model import (
     QueryScorer,
     TrainingResult,
+    _adoption_decision,
     build_graph_input,
     build_query_batch,
     candidate_scores,
@@ -90,6 +91,14 @@ def test_shared_features_and_directional_graph_scoring() -> None:
     assert batch.valid.sum() == 7
     assert batch.treatment.sum() == 2
     assert batch.allowed[0].tolist() == [True, False]
+    single = build_query_batch(
+        rows,
+        targets[:1],
+        candidates,
+        inputs,
+        EventNormalizer.fit(build_statement_events(rows, targets[0])),
+    )
+    assert single.allowed[0].tolist() == [True, True]
     assert not any("candidates" in name for name, _ in QueryScorer(inputs.features.shape[1]).named_parameters())
     static = QueryScorer(inputs.features.shape[1], layers=0, dropout=0)
     neural = QueryScorer(inputs.features.shape[1], layers=2, dropout=0)
@@ -230,6 +239,46 @@ def test_fold_local_score_ensembles() -> None:
         ensemble_query_scores(groups, folds=(0, 1), seed_count=2)
 
 
+def test_fold_local_normalizer_excludes_evaluation_cv_rows() -> None:
+    train = [
+        ClinicalStatement("CED:Family_1", "train", "CED:Family_1", "biolink:has_phenotype", "HP:T", "target"),
+        ClinicalStatement(
+            "CED:Family_1",
+            "train",
+            "CED:Family_1",
+            "biolink:has_phenotype",
+            "HP:CONTEXT",
+            "context",
+            attributes_json=json.dumps({"effect_size": 2.0}),
+        ),
+    ]
+
+    def evaluation(effect_size: float) -> list[ClinicalStatement]:
+        return [
+            ClinicalStatement(
+                "CED:Family_2", "cv", "CED:Family_2", "biolink:has_phenotype", "HP:OTHER", "eval-target", fold=1
+            ),
+            ClinicalStatement(
+                "CED:Family_2",
+                "cv",
+                "CED:Family_2",
+                "biolink:has_phenotype",
+                "HP:EVAL_CONTEXT",
+                "eval-context",
+                attributes_json=json.dumps({"effect_size": effect_size}),
+                fold=1,
+            ),
+        ]
+
+    def normalizer(rows: list[ClinicalStatement]) -> EventNormalizer:
+        targets = [target for target in build_targets(rows) if target.kind in {"phenotype", "mutation"}]
+        return EventNormalizer.fit([event for target in targets for event in build_statement_events(rows, target)])
+
+    reference = reference_rows(train + evaluation(3.0), train_split=None, fold=1)
+    assert [row.group_id for row in reference] == ["CED:Family_1", "CED:Family_1"]
+    assert normalizer(reference) == normalizer(reference_rows(train + evaluation(999.0), train_split=None, fold=1))
+
+
 def _prediction(method: str, *, seen: bool, covered: bool, rank: int) -> dict[str, object]:
     return {
         "fold": 0,
@@ -255,3 +304,23 @@ def test_comparison_uses_frozen_unseen_strata() -> None:
     assert not result["phenotype"]["adopted"]
     with pytest.raises(ValueError, match="incomplete"):
         compare_methods(folds | {"graph": []}, iterations=20, seed=7, alpha=0.05)
+
+
+def test_family_weighted_adoption_and_empty_kind() -> None:
+    decision = {"metrics": {"hits@10": {"above_frequency": True}}}
+    metrics = {
+        "graph": {"unseen": {"groups": 8}, "family_weighted_hits@10": 0.77, "all": {"hits@10": 0.80}},
+        "frozen": {"family_weighted_hits@10": 0.80, "all": {"hits@10": 0.81}},
+    }
+    assert not _adoption_decision(metrics, decision, decision, min_unseen_groups=8, max_overall_hits10_loss=0.02)
+    metrics["graph"]["family_weighted_hits@10"] = 0.79
+    assert _adoption_decision(metrics, decision, decision, min_unseen_groups=8, max_overall_hits10_loss=0.02)
+    metrics["graph"]["family_weighted_hits@10"] = None
+    assert not _adoption_decision(metrics, decision, decision, min_unseen_groups=8, max_overall_hits10_loss=0.02)
+    folds = {
+        method: [{"predictions": [_prediction(method, seen=False, covered=True, rank=1)]}]
+        for method in ("frozen", "graph", "no_graph", "graph_no_treatment")
+    }
+    result = compare_methods(folds, iterations=20, seed=7, alpha=0.05, min_unseen_groups=1)
+    assert result["phenotype"]["noninferiority_metric"] == "family_weighted_hits@10"
+    assert result["mutation"]["adopted"] is False

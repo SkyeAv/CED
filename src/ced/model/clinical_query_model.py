@@ -29,6 +29,7 @@ from ced.model.clinical_query_graph import (
 
 KINDS: tuple[TargetKind, ...] = ("phenotype", "mutation")
 MODEL_METHODS = ("graph", "no_graph", "graph_no_treatment")
+NO_GRAPH_ABLATION = "zero message passing; static text and graph degree/connectivity features retained"
 type ScoreKey = tuple[str, TargetKind, str]
 CATEGORIES = (
     "biolink:Gene",
@@ -397,6 +398,26 @@ def ensemble_query_scores(
     return dict(ensemble)
 
 
+def _adoption_decision(
+    metrics: Mapping[str, Mapping[str, Any]],
+    primary: Mapping[str, Any],
+    ablation: Mapping[str, Any],
+    *,
+    min_unseen_groups: int,
+    max_overall_hits10_loss: float,
+) -> bool:
+    graph_overall = metrics["graph"]["family_weighted_hits@10"]
+    frozen_overall = metrics["frozen"]["family_weighted_hits@10"]
+    return bool(
+        metrics["graph"]["unseen"]["groups"] >= min_unseen_groups
+        and primary["metrics"]["hits@10"]["above_frequency"]
+        and ablation["metrics"]["hits@10"]["above_frequency"]
+        and graph_overall is not None
+        and frozen_overall is not None
+        and graph_overall >= frozen_overall - max_overall_hits10_loss
+    )
+
+
 def compare_methods(
     folds: Mapping[str, Sequence[Mapping[str, Any]]],
     *,
@@ -461,13 +482,20 @@ def compare_methods(
                     left, right, iterations=iterations, seed=seed, confidence=confidence
                 )
         primary, ablation = comparisons["graph_vs_frozen/unseen"], comparisons["graph_vs_no_graph/unseen"]
-        adopted = bool(
-            metrics["graph"]["unseen"]["groups"] >= min_unseen_groups
-            and primary["metrics"]["hits@10"]["above_frequency"]
-            and ablation["metrics"]["hits@10"]["above_frequency"]
-            and metrics["graph"]["all"]["hits@10"] >= metrics["frozen"]["all"]["hits@10"] - max_overall_hits10_loss
+        adopted = _adoption_decision(
+            metrics,
+            primary,
+            ablation,
+            min_unseen_groups=min_unseen_groups,
+            max_overall_hits10_loss=max_overall_hits10_loss,
         )
-        result[kind] = {"metrics": metrics, "comparisons": comparisons, "adopted": adopted, "primary": "unseen_hits@10"}
+        result[kind] = {
+            "metrics": metrics,
+            "comparisons": comparisons,
+            "adopted": adopted,
+            "primary": "unseen_hits@10",
+            "noninferiority_metric": "family_weighted_hits@10",
+        }
     return result
 
 

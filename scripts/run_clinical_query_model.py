@@ -26,6 +26,7 @@ from ced.model.clinical_query_graph import EventNormalizer, TargetedGraph, build
 from ced.model.clinical_query_model import (
     KINDS,
     MODEL_METHODS,
+    NO_GRAPH_ABLATION,
     GraphInput,
     QueryBatch,
     QueryScorer,
@@ -181,6 +182,7 @@ def _resume_result(path: Path, signature: str, epochs: int, output: Path) -> dic
 
 
 def run(inputs: Inputs, coverage_root: Path, output: Path, *, resume: bool) -> dict[str, Any]:
+    coverage_root = coverage_root.resolve()
     c = inputs.config
     coverage_path = coverage_root / "coverage.json"
     coverage = read_json(coverage_path)
@@ -379,6 +381,7 @@ def run(inputs: Inputs, coverage_root: Path, output: Path, *, resume: bool) -> d
         "control_reproduced": True,
         "control_targets": sum(len(fold["predictions"]) for fold in folds["frozen"]),
         "fixed_epochs": c["epochs"],
+        "no_graph_ablation": NO_GRAPH_ABLATION,
         "seeds": c["seeds"],
         "checkpoints": checkpoints,
         "execution_device": "cpu",
@@ -395,7 +398,10 @@ def run(inputs: Inputs, coverage_root: Path, output: Path, *, resume: bool) -> d
             for kind, values in comparisons.items()
         },
         "oof_sha256": sha256_file(oof_path),
-        "scope": "phenotype/mutation exploratory grouped CV; frozen treatment/location controls only; no clinical-benefit claim",
+        "scope": (
+            "phenotype/mutation exploratory grouped CV; frozen treatment/location controls only; "
+            "no clinical-benefit claim; no_graph is zero message passing with graph degree/connectivity features retained"
+        ),
     }
     atomic_write_json(output / "report.json", report)
     print(
