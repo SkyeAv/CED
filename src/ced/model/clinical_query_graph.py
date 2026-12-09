@@ -526,19 +526,23 @@ def _quantities(statement: ClinicalStatement) -> tuple[tuple[float, ...], int]:
 
 
 def build_statement_events(
-    statements: Sequence[ClinicalStatement], target: ProfileTarget, *, feature_width: int = 64
+    statements: Sequence[ClinicalStatement],
+    target: ProfileTarget,
+    *,
+    feature_width: int = 64,
+    context_group: str | None = None,
 ) -> tuple[StatementEvent, ...]:
     """Physically remove target mentions, then encode structured context without study/group IDs or free text."""
     if feature_width < 1:
         raise ValueError("statement event feature width must be positive")
     if target.split not in REFERENCE_SPLITS or any(s.split not in REFERENCE_SPLITS for s in statements):
         raise ValueError("statement events forbid final-test or other non-reference rows")
-    group = target.group_id
+    group = target.group_id if context_group is None else context_group
     events = []
     # Exact canonical evidence duplicates are one event; statement IDs remain available for traceability.
     unique = {}
     for row in sorted(clinical_group_statements(statements, group), key=lambda row: row.statement_id):
-        if row.split != target.split or (target.split == "cv") != (row.fold is not None):
+        if (row.split, row.fold) != (target.split, target.fold) or (target.split == "cv") != (row.fold is not None):
             raise ValueError("query event crosses the target split or fold")
         qualifiers = qualifier_items(row)
         if statement_is_masked(row, target) or any(value == target.object for _, value in qualifiers):

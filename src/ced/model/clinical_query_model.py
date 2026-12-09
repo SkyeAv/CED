@@ -19,7 +19,7 @@ from torch.nn import functional as F
 from ced.acquisition.base import atomic_write_json, sha256_file
 from ced.kg.records import canonical_json
 from ced.model.clinical_baselines import _metric, paired_difference_ci
-from ced.model.clinical_profile import TargetKind
+from ced.model.clinical_profile import ClinicalStatement, ProfileTarget, TargetKind
 from ced.model.clinical_query_graph import (
     EventNormalizer,
     TargetedGraph,
@@ -159,14 +159,21 @@ class QueryBatch:
 
 
 def build_query_batch(
-    rows: Sequence[Any],
-    targets: Sequence[Any],
+    rows: Sequence[ClinicalStatement],
+    targets: Sequence[ProfileTarget],
     candidates: Sequence[str],
     graph: GraphInput,
     normalizer: EventNormalizer,
+    *,
+    context_groups: Mapping[str, str] | None = None,
 ) -> QueryBatch:
-    events = [build_statement_events(rows, target) for target in targets]
-    maximum = max((len(value) for value in events), default=1)
+    events = [
+        build_statement_events(
+            rows, target, context_group=None if context_groups is None else context_groups[target.group_id]
+        )
+        for target in targets
+    ]
+    maximum = max(1, max((len(value) for value in events), default=0))
     width = normalizer.transform((math.nan,) * 4)
     features = np.zeros((len(targets), maximum, 64 + len(width)), dtype=np.float32)
     endpoints = np.full((len(targets), maximum, 2), -1, dtype=np.int64)

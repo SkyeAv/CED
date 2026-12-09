@@ -104,6 +104,8 @@ class PairRanker:
         graph: TargetedGraph | None,
         *,
         denied_endpoints: Sequence[str] = (),
+        exact_reference: bool = True,
+        training_prior: bool = True,
     ) -> None:
         if kind not in {"mutation", "phenotype"}:
             raise ValueError("pair scoring supports phenotype and mutation only")
@@ -113,6 +115,9 @@ class PairRanker:
         self.candidates = tuple(candidates)
         self._candidate_index = {node: i for i, node in enumerate(self.candidates)}
         self._denied = frozenset(denied_endpoints)
+        self._reference_rows = tuple(references)
+        self._exact_reference = exact_reference
+        self._training_prior = training_prior
         self._groups = _group_rows(references)
         self._counts = np.zeros(len(candidates), dtype=np.int64)
         self._exemplars: list[_Exemplar] = []
@@ -159,11 +164,16 @@ class PairRanker:
         return targets
 
     def _context(
-        self, rows: Sequence[ClinicalStatement], target: ProfileTarget, *, without_treatment: bool
+        self,
+        rows: Sequence[ClinicalStatement],
+        target: ProfileTarget,
+        *,
+        without_treatment: bool,
+        context_group: str | None = None,
     ) -> _Context:
         return frozenset(
             (channel, event.predicate, direction, endpoint)
-            for event in build_statement_events(rows, target)
+            for event in build_statement_events(rows, target, context_group=context_group)
             if not (without_treatment and event.is_treatment)
             for channel in (_channel(event),)
             for direction, endpoint in (("subject", event.subject), ("object", event.object))
@@ -205,24 +215,35 @@ class PairRanker:
             if ref.group != excluded_group and (overlap := len(context & ref.context)):
                 score = overlap / (len(context) + len(ref.context) - overlap)
                 transfer[ref.candidate] = max(transfer[ref.candidate], score)
-        matrix[:, -2] = transfer
+        matrix[:, -2] = transfer if self._exact_reference else 0.0
         matrix[:, -1] = (self._text_transfer * transfer).max(axis=1)
         return matrix
 
-    def _examples(self, rows: Sequence[ClinicalStatement], *, training: bool, without_treatment: bool) -> PairExamples:
+    def _examples(
+        self,
+        rows: Sequence[ClinicalStatement],
+        *,
+        training: bool,
+        without_treatment: bool,
+        context_groups: Mapping[str, str] | None = None,
+        targets: Sequence[ProfileTarget] | None = None,
+    ) -> PairExamples:
         groups = self._groups if training else _group_rows(rows)
+        query_groups = _group_rows(rows)
         if not training and groups.keys() & self._groups.keys():
             raise ValueError("pair reference and evaluation groups overlap")
-        targets = self._targets(rows)
+        targets = self._targets(rows) if targets is None else tuple(targets)
         counts = Counter(target.group_id for target in targets)
         positives: dict[str, set[int]] = defaultdict(set)
         for target in targets:
             positives[target.group_id].add(self._candidate_index[target.object])
         priors = {}
         for group, known in positives.items():
-            frequency = self._counts.copy()
+            frequency = (
+                np.zeros(len(self.candidates), dtype=np.int64) if not self._training_prior else self._counts.copy()
+            )
             # Label-derived features and offsets cannot see the training query's other positives.
-            if training:
+            if training and self._training_prior:
                 frequency[sorted(known)] -= 1
             priors[group] = np.log1p(frequency) / math.log1p(max(1, int(frequency.max())))
         matrix = np.empty((len(targets), len(self.candidates), len(_FEATURE_NAMES)), dtype=np.float64)
@@ -231,10 +252,13 @@ class PairRanker:
         target_index = np.empty(len(targets), dtype=np.int64)
         for index, target in enumerate(targets):
             key = (target.group_id, target.kind, target.object)
+            group = target.group_id if context_groups is None else context_groups[target.group_id]
             context = (
                 self._contexts[key]
-                if training
-                else self._context(groups[target.group_id], target, without_treatment=without_treatment)
+                if training and key in self._contexts
+                else self._context(
+                    query_groups.get(group, []), target, without_treatment=without_treatment, context_group=group
+                )
             )
             matrix[index] = self._features(
                 context, target.group_id if training else None, without_treatment=without_treatment
@@ -246,13 +270,31 @@ class PairRanker:
         weights = np.asarray([1.0 / (len(counts) * counts[target.group_id]) for target in targets], dtype=np.float64)
         return PairExamples(self.kind, self.candidates, targets, matrix, prior, allowed, target_index, weights)
 
-    def training_examples(self) -> PairExamples:
+    def training_examples(
+        self, rows: Sequence[ClinicalStatement] | None = None, *, targets: Sequence[ProfileTarget] | None = None
+    ) -> PairExamples:
         return self._examples(
-            [row for rows in self._groups.values() for row in rows], training=True, without_treatment=False
+            self._reference_rows if rows is None else rows,
+            training=True,
+            without_treatment=False,
+            targets=targets,
         )
 
-    def examples(self, rows: Sequence[ClinicalStatement], *, without_treatment: bool = False) -> PairExamples:
-        return self._examples(rows, training=False, without_treatment=without_treatment)
+    def examples(
+        self,
+        rows: Sequence[ClinicalStatement],
+        *,
+        without_treatment: bool = False,
+        context_groups: Mapping[str, str] | None = None,
+        targets: Sequence[ProfileTarget] | None = None,
+    ) -> PairExamples:
+        return self._examples(
+            rows,
+            training=False,
+            without_treatment=without_treatment,
+            context_groups=context_groups,
+            targets=targets,
+        )
 
 
 @dataclass(frozen=True)
