@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -146,6 +147,13 @@ def test_empty_queries_and_treatment_masks_are_deterministic() -> None:
     )
     first = dropout_valid(batch, epoch=2, seed=9, probability=0.5)
     assert first.equal(dropout_valid(batch, epoch=2, seed=9, probability=0.5))
+    expected = batch.valid.clone()
+    for i, target in enumerate(batch.targets):
+        for j in range(batch.features.shape[1]):
+            if batch.valid[i, j] and batch.treatment[i, j]:
+                digest = hashlib.sha256(f"9\0{2}\0{target.group_id}\0{target.object}\0{j}".encode()).digest()
+                expected[i, j] = int.from_bytes(digest[:8], "little") >= 2**63
+    assert first.equal(expected)
     assert torch.all(first[~batch.treatment & batch.valid])
     assert dropout_valid(batch, epoch=2, seed=9, probability=0).equal(batch.valid)
     assert not dropout_valid(batch, epoch=2, seed=9, probability=1)[batch.treatment].any()

@@ -214,14 +214,12 @@ def build_query_batch(
 
 def dropout_valid(batch: QueryBatch, *, epoch: int, seed: int, probability: float) -> torch.Tensor:
     valid = batch.valid.clone()
-    for row, target in enumerate(batch.targets):
-        # The target is used only to bind deterministic masks to one target unit.
-        for column in range(batch.features.shape[1]):
-            if batch.valid[row, column] and batch.treatment[row, column]:
-                digest = hashlib.sha256(
-                    f"{seed}\0{epoch}\0{target.group_id}\0{target.object}\0{column}".encode()
-                ).digest()
-                valid[row, column] = int.from_bytes(digest[:8], "little") >= int(probability * 2**64)
+    # Hash the same coordinates as the dense loop without a Python/Torch dispatch at every padded slot.
+    threshold = int(probability * 2**64)
+    for row, column in (batch.valid & batch.treatment).nonzero().tolist():
+        target = batch.targets[row]
+        digest = hashlib.sha256(f"{seed}\0{epoch}\0{target.group_id}\0{target.object}\0{column}".encode()).digest()
+        valid[row, column] = int.from_bytes(digest[:8], "little") >= threshold
     return valid
 
 
