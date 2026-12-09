@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -229,10 +229,17 @@ def _fit_pairs(inputs: PartitionInputs) -> tuple[dict[int, dict[str, Scores]], l
 
 
 def evaluate_scores(
-    inputs: PartitionInputs, fold: int, residual: Scores | None = None, *, weight: float = 1.0
+    inputs: PartitionInputs,
+    fold: int,
+    residual: Scores | None = None,
+    *,
+    weight: float = 1.0,
+    neural_kinds: Collection[str] = KINDS,
 ) -> dict[str, Any]:
     """Use exactly this reference slice and one validation fold in the canonical evaluator."""
-    methods = inputs.methods if residual is None else inputs.methods | dict.fromkeys(KINDS, "neural")
+    if set(neural_kinds) - set(KINDS):
+        raise ValueError("neural scoring kinds must be registered clinical kinds")
+    methods = inputs.methods if residual is None else inputs.methods | dict.fromkeys(neural_kinds, "neural")
     return evaluate_masked_profiles(
         (*inputs.reference, *inputs.evaluation[fold]),
         inputs.candidates,
